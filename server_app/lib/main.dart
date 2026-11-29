@@ -14,6 +14,8 @@ import 'package:window_manager/window_manager.dart';
 
 import 'avatar_editor.dart';
 import 'library_page.dart';
+import 'theme.dart';
+import 'widgets.dart';
 
 /// Últimas líneas de registro (todo lo que el servidor imprime con print).
 final appLog = ValueNotifier<List<String>>(const []);
@@ -53,7 +55,7 @@ Future<void> _main(List<String> args) async {
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
         size: Size(1280, 780),
-        minimumSize: Size(980, 620),
+        minimumSize: Size(560, 560),
         center: true,
         title: 'Mi Streaming Server'),
     () async {
@@ -68,10 +70,8 @@ Future<void> _main(List<String> args) async {
   await windowManager.setPreventClose(true); // cerrar = minimizar a la bandeja
   runApp(MaterialApp(
     title: 'Mi Streaming Server',
-    theme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        visualDensity: VisualDensity.compact),
+    debugShowCheckedModeBanner: false,
+    theme: buildTheme(),
     home: HomePage(prefs: prefs),
   ));
 }
@@ -90,13 +90,16 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
   String _tmdbKey = '';
   bool _autostart = false, _busy = false;
   String? _error;
-  int _page = 0; // 0 biblioteca, 1 peticiones, 2 dispositivos, 3 perfiles, 4 ajustes, 5 registro
+  int _page =
+      0; // 0 biblioteca, 1 peticiones, 2 dispositivos, 3 perfiles, 4 ajustes, 5 registro
   String? _selectedId; // película o serie abierta en el editor de carátulas
   List<String> _addresses = [];
   bool _openAccess = true; // conexión automática (sin PIN)
-  final _importing = <String>{}; // peticiones que se están copiando a la biblioteca
+  final _importing =
+      <String>{}; // peticiones que se están copiando a la biblioteca
   StreamSubscription<NewRequestEvent>? _arrivalsSub;
-  final _toasts = <LocalNotification>{}; // se guardan mientras estén en pantalla
+  final _toasts =
+      <LocalNotification>{}; // se guardan mientras estén en pantalla
 
   @override
   void initState() {
@@ -165,7 +168,9 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
       _busy = true;
       _error = null;
     });
-    final data = p.join(Platform.environment['APPDATA'] ?? Directory.current.path, 'MiStreaming');
+    final data = p.join(
+        Platform.environment['APPDATA'] ?? Directory.current.path,
+        'MiStreaming');
     final server = MediaServer(ServerConfig(
         root: _root,
         port: _port,
@@ -284,127 +289,114 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
   Widget _devicesPage(MediaServer? s) {
     final list = s != null && s.running ? s.pairedList : const <PairedDevice>[];
     final online = list.where((d) => d.connected).length;
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('Dispositivos emparejados',
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(width: 16),
-          if (list.isNotEmpty)
-            Text('$online de ${list.length} conectados',
-                style: const TextStyle(color: Colors.white60)),
-          const Spacer(),
-          const _Dot(color: Colors.greenAccent, label: 'Conectado'),
-          const SizedBox(width: 16),
-          const _Dot(color: Colors.orangeAccent, label: 'Vinculado, desconectado'),
-        ]),
-        const SizedBox(height: 12),
-        Expanded(
-          child: list.isEmpty
-              ? const Center(
-                  child: Text(
-                      'Ningún dispositivo emparejado. Abre la app de Lumen en el móvil: se conecta sola (o con el PIN, si desactivaste la conexión automática).',
-                      style: TextStyle(color: Colors.white60)))
-              : GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 520, mainAxisExtent: 104),
-                  itemCount: list.length,
-                  itemBuilder: (_, i) {
-                    final d = list[i];
-                    final outdated = d.versionCode != null &&
-                        s!.updateCode != null &&
-                        d.versionCode! < s.updateCode!;
-                    final ver = d.version == null
-                        ? 'Versión sin informar (cliente antiguo)'
-                        : 'v${d.version}'
-                            '${d.versionCode != null ? ' (${d.versionCode})' : ''}';
-                    final seen = d.connected
-                        ? 'Conectado ahora mismo'
-                        : 'Visto ${_fmtSeen(d.lastSeen)}';
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
-                        child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.only(top: 5, right: 14),
-                                child: Tooltip(
-                                    message: d.connected
-                                        ? 'Conectado'
-                                        : 'Vinculado pero desconectado',
-                                    child: Icon(Icons.circle,
-                                        size: 14,
-                                        color: d.connected
-                                            ? Colors.greenAccent
-                                            : Colors.orangeAccent)),
-                              ),
-                              Expanded(
-                                child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(children: [
-                                        Flexible(
-                                          child: Text(d.label,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                            '…${d.token.substring(d.token.length - 4)}',
-                                            style: const TextStyle(
-                                                color: Colors.white30,
-                                                fontSize: 11)),
-                                      ]),
-                                      if (d.alias != null)
-                                        Text('Original: ${d.deviceName}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                                color: Colors.white54,
-                                                fontSize: 12)),
-                                      const SizedBox(height: 6),
-                                      _InfoLine(
-                                          icon: Icons.system_update_alt,
-                                          text: ver,
-                                          extra: outdated
-                                              ? 'Nueva: ${s!.updateVersion}'
-                                              : null,
-                                          color: d.version == null
-                                              ? Colors.white38
-                                              : Colors.white70),
-                                      const SizedBox(height: 2),
-                                      _InfoLine(
-                                          icon: Icons.schedule,
-                                          text: seen,
-                                          color: d.connected
-                                              ? Colors.greenAccent
-                                              : Colors.white70),
-                                    ]),
-                              ),
-                              Column(mainAxisSize: MainAxisSize.min, children: [
-                                IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(Icons.edit_outlined),
-                                    tooltip: 'Cambiar nombre',
-                                    onPressed: () => _renameDevice(d)),
-                                IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    icon: const Icon(Icons.delete_outline),
-                                    tooltip: 'Revocar',
-                                    onPressed: () => s!.revoke(d.token)),
-                              ]),
-                            ]),
-                      ),
-                    );
-                  },
+    return PageFrame(
+      title: 'Dispositivos',
+      subtitle: list.isEmpty ? null : '$online de ${list.length} conectados',
+      actions: const [
+        Pill('Conectado', color: Pal.ok, dot: true),
+        Pill('Vinculado, desconectado', color: Pal.warn, dot: true),
+      ],
+      child: list.isEmpty
+          ? const EmptyState(
+              icon: Icons.devices_other_rounded,
+              title: 'Ningún dispositivo emparejado',
+              message:
+                  'Abre la app de Lumen en el móvil: se conecta sola (o con el PIN, si desactivaste la conexión automática).')
+          : GridView.builder(
+              padding: const EdgeInsets.only(bottom: 24),
+              gridDelegate: cardGrid(maxExtent: 520, extent: 128),
+              itemCount: list.length,
+              itemBuilder: (_, i) => _deviceCard(s!, list[i]),
+            ),
+    );
+  }
+
+  Widget _deviceCard(MediaServer s, PairedDevice d) {
+    final outdated = d.versionCode != null &&
+        s.updateCode != null &&
+        d.versionCode! < s.updateCode!;
+    final ver = d.version == null
+        ? 'Versión sin informar (cliente antiguo)'
+        : 'v${d.version}${d.versionCode != null ? ' (${d.versionCode})' : ''}';
+    final seen =
+        d.connected ? 'Conectado ahora mismo' : 'Visto ${_fmtSeen(d.lastSeen)}';
+    final status = d.connected ? Pal.ok : Pal.warn;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+        child: Row(children: [
+          Tooltip(
+            message: d.connected ? 'Conectado' : 'Vinculado pero desconectado',
+            child: Stack(clipBehavior: Clip.none, children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                    color: status.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14)),
+                child: Icon(Icons.smartphone_rounded, color: status, size: 24),
+              ),
+              Positioned(
+                right: -3,
+                bottom: -3,
+                child: Container(
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: const BoxDecoration(
+                      color: Pal.surface, shape: BoxShape.circle),
+                  child: StatusDot(color: status, size: 9, glow: d.connected),
                 ),
-        ),
-      ]),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Flexible(
+                      child: Text(d.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('…${d.token.substring(d.token.length - 4)}',
+                        style: const TextStyle(color: Pal.faint, fontSize: 11)),
+                  ]),
+                  if (d.alias != null)
+                    Text('Original: ${d.deviceName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Pal.dim, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  _InfoLine(
+                      icon: Icons.system_update_alt,
+                      text: ver,
+                      extra: outdated ? 'Nueva: ${s.updateVersion}' : null,
+                      color: d.version == null ? Pal.faint : Pal.dim),
+                  const SizedBox(height: 2),
+                  _InfoLine(
+                      icon: Icons.schedule,
+                      text: seen,
+                      color: d.connected ? Pal.ok : Pal.dim),
+                ]),
+          ),
+          Column(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_outlined, size: 20),
+                tooltip: 'Cambiar nombre',
+                onPressed: () => _renameDevice(d)),
+            IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.delete_outline, size: 20),
+                tooltip: 'Revocar',
+                onPressed: () => s.revoke(d.token)),
+          ]),
+        ]),
+      ),
     );
   }
 
@@ -416,8 +408,8 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
       await Process.start('explorer', [dir.path]);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('No se pudo abrir la carpeta: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('No se pudo abrir la carpeta: $e')));
       }
     }
   }
@@ -429,8 +421,8 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
       await Process.start('explorer', [dir.path]);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('No se pudo abrir la carpeta: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('No se pudo abrir la carpeta: $e')));
       }
     }
   }
@@ -466,8 +458,12 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
             '(subcarpetas).\n\n'
             'Los originales se guardan en una subcarpeta "originales" dentro de cada carpeta.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Arreglar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Arreglar')),
         ],
       ),
     );
@@ -476,28 +472,34 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
     if (!mounted) return;
     setState(() {});
     if (res.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('No había nada que arreglar.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No había nada que arreglar.')));
       return;
     }
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('${res.where((r) => r.ok).length} de ${res.length} convertidas'),
+        title: Text(
+            '${res.where((r) => r.ok).length} de ${res.length} convertidas'),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               for (final r in res)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Text('${r.ok ? '✓' : '✗'} ${r.file}: ${r.message}',
-                      style: TextStyle(color: r.ok ? null : Colors.redAccent, fontSize: 13)),
+                      style: TextStyle(
+                          color: r.ok ? null : Colors.redAccent, fontSize: 13)),
                 ),
             ]),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))],
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))
+        ],
       ),
     );
   }
@@ -511,8 +513,12 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
             'El perfil quedará sin PIN y cualquiera podrá entrar en él hasta que '
             'su dueño ponga uno nuevo desde la app.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Quitar PIN')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Quitar PIN')),
         ],
       ),
     );
@@ -528,13 +534,45 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
             'Se borran también su progreso, su "Continuar viendo" y sus peticiones '
             '(las que nadie más haya pedido). No se puede deshacer.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Eliminar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Eliminar')),
         ],
       ),
     );
     if (ok == true) s.deleteProfile(u.username);
   }
+
+  Widget _avatarHelp() => Card(
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: const Icon(Icons.info_outline, size: 20, color: Pal.accent),
+            title: const Text('Cómo funcionan los avatares',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            children: [
+              Text(
+                  'Archivos .jpg cuadrados de $avatarPixels × $avatarPixels px (máx. '
+                  '${avatarMaxBytes ~/ 1024} KB). El nombre del archivo (sin .jpg) es el id del avatar: '
+                  'solo letras, números, - y _. Con "Añadir imagen" cualquier foto se recorta y se '
+                  'adapta sola; al añadirla eliges el paquete (o creas uno nuevo). Los paquetes son '
+                  'subcarpetas de la carpeta de avatares y su nombre es el que verá el cliente. '
+                  'Los perfiles se crean desde la app del móvil.',
+                  style: const TextStyle(
+                      color: Pal.dim, fontSize: 12.5, height: 1.45)),
+            ],
+          ),
+        ),
+      );
 
   Widget _profilesPage(MediaServer? s) {
     final running = s != null && s.running;
@@ -542,100 +580,110 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
     final devices = running ? s.profileDevices : const <String, int>{};
     final problems = running ? s.avatarProblems : const <String, String>{};
     final avatarCount = running ? s.avatarCount : 0;
-    return Padding(
-      padding: const EdgeInsets.all(20),
+    return PageFrame(
+      title: 'Perfiles',
+      subtitle:
+          '${list.length} de $maxProfiles perfiles · $avatarCount ${avatarCount == 1 ? 'avatar' : 'avatares'} en la carpeta',
+      actions: [
+        FilledButton.icon(
+            icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+            label: const Text('Añadir imagen'),
+            onPressed: s == null ? null : () => _addAvatar(s)),
+        OutlinedButton.icon(
+            icon: const Icon(Icons.auto_fix_high, size: 18),
+            label: const Text('Arreglar carpeta'),
+            onPressed: s == null ? null : () => _fixAvatars(s)),
+        OutlinedButton.icon(
+            icon: const Icon(Icons.folder_open, size: 18),
+            label: const Text('Abrir carpeta'),
+            onPressed: s == null ? null : () => _openAvatarsFolder(s)),
+      ],
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('Perfiles', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(width: 16),
-          Text('${list.length} de $maxProfiles', style: const TextStyle(color: Colors.white60)),
-          const Spacer(),
-          Text('$avatarCount ${avatarCount == 1 ? 'avatar' : 'avatares'} en la carpeta',
-              style: const TextStyle(color: Colors.white60)),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Abrir carpeta de avatares'),
-              onPressed: s == null ? null : () => _openAvatarsFolder(s)),
-        ]),
-        const SizedBox(height: 8),
-        Text(
-            'Avatares: archivos .jpg cuadrados de $avatarPixels × $avatarPixels px (máx. '
-            '${avatarMaxBytes ~/ 1024} KB). El nombre del archivo (sin .jpg) es el id del avatar: '
-            'solo letras, números, - y _. Con "Añadir imagen" cualquier foto se recorta y se '
-            'adapta sola; al añadirla eliges el paquete (o creas uno nuevo). Los paquetes son '
-            'subcarpetas de la carpeta de avatares y su nombre es el que verá el cliente. '
-            'Los perfiles se crean desde la app del móvil.',
-            style: const TextStyle(color: Colors.white60, fontSize: 12)),
-        const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          FilledButton.icon(
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: const Text('Añadir imagen'),
-              onPressed: s == null ? null : () => _addAvatar(s)),
-          OutlinedButton.icon(
-              icon: const Icon(Icons.auto_fix_high),
-              label: const Text('Arreglar carpeta'),
-              onPressed: s == null ? null : () => _fixAvatars(s)),
-        ]),
+        _avatarHelp(),
         if (problems.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Text(
-              'Ignorados: ${problems.entries.map((e) => '${e.key} (${e.value})').join(', ')}',
-              style: const TextStyle(color: Colors.amber, fontSize: 12)),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: Pal.warn.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Pal.warn.withValues(alpha: 0.30))),
+            child: Text(
+                'Ignorados: ${problems.entries.map((e) => '${e.key} (${e.value})').join(', ')}',
+                style: const TextStyle(color: Pal.warn, fontSize: 12.5)),
+          ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Expanded(
           child: list.isEmpty
-              ? const Center(
-                  child: Text(
-                      'Aún no hay perfiles. Se crean desde la app del móvil al emparejarla.',
-                      style: TextStyle(color: Colors.white60)))
+              ? const EmptyState(
+                  icon: Icons.account_circle_outlined,
+                  title: 'Aún no hay perfiles',
+                  message:
+                      'Se crean desde la app del móvil al emparejarla.')
               : GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 460, mainAxisExtent: 84),
+                  padding: const EdgeInsets.only(bottom: 24),
+                  gridDelegate: cardGrid(maxExtent: 460, extent: 84),
                   itemCount: list.length,
                   itemBuilder: (_, i) {
                     final u = list[i];
                     final file = s!.avatarFileOf(u.avatar);
                     final n = devices[u.key] ?? 0;
                     return Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          radius: 24,
-                          backgroundColor: Colors.indigo.shade700,
-                          foregroundImage: file == null
-                              ? null
-                              : ResizeImage(FileImage(file), width: 96),
-                          child: Text(u.initial),
-                        ),
-                        title: Row(children: [
-                          Flexible(
-                              child: Text(u.username,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis)),
-                          if (u.hasPin)
-                            const Padding(
-                                padding: EdgeInsets.only(left: 6),
-                                child: Icon(Icons.lock_outline, size: 14, color: Colors.white54)),
-                        ]),
-                        subtitle: Text(
-                            [
-                              n == 0 ? 'Sin dispositivos' : '$n ${n == 1 ? 'dispositivo' : 'dispositivos'}',
-                              u.lastSeenMs == 0 ? 'nunca usado' : 'visto ${_ago(u.lastSeenMs)}',
-                            ].join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
-                        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                          if (u.hasPin)
+                      clipBehavior: Clip.antiAlias,
+                      child: Center(
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.fromLTRB(14, 0, 8, 0),
+                          leading: CircleAvatar(
+                            radius: 24,
+                            backgroundColor:
+                                Pal.accentDeep.withValues(alpha: 0.55),
+                            foregroundImage: file == null
+                                ? null
+                                : ResizeImage(FileImage(file), width: 96),
+                            child: Text(u.initial),
+                          ),
+                          title: Row(children: [
+                            Flexible(
+                                child: Text(u.username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600))),
+                            if (u.hasPin)
+                              const Padding(
+                                  padding: EdgeInsets.only(left: 6),
+                                  child: Icon(Icons.lock_outline,
+                                      size: 14, color: Pal.dim)),
+                          ]),
+                          subtitle: Text(
+                              [
+                                n == 0
+                                    ? 'Sin dispositivos'
+                                    : '$n ${n == 1 ? 'dispositivo' : 'dispositivos'}',
+                                u.lastSeenMs == 0
+                                    ? 'nunca usado'
+                                    : 'visto ${_ago(u.lastSeenMs)}',
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Pal.dim, fontSize: 12.5)),
+                          trailing:
+                              Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (u.hasPin)
+                              IconButton(
+                                  icon: const Icon(Icons.lock_open, size: 20),
+                                  tooltip: 'Quitar PIN',
+                                  onPressed: () => _resetPin(s, u)),
                             IconButton(
-                                icon: const Icon(Icons.lock_open),
-                                tooltip: 'Quitar PIN',
-                                onPressed: () => _resetPin(s, u)),
-                          IconButton(
-                              icon: const Icon(Icons.delete_outline),
-                              tooltip: 'Eliminar perfil',
-                              onPressed: () => _deleteProfile(s, u)),
-                        ]),
+                                icon:
+                                    const Icon(Icons.delete_outline, size: 20),
+                                tooltip: 'Eliminar perfil',
+                                onPressed: () => _deleteProfile(s, u)),
+                          ]),
+                        ),
                       ),
                     );
                   },
@@ -646,10 +694,21 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
   }
 
   // ---------- peticiones ----------
-  static const _videoExts = ['mkv', 'mp4', 'm4v', 'avi', 'mov', 'webm', 'wmv', 'flv', 'ts'];
+  static const _videoExts = [
+    'mkv',
+    'mp4',
+    'm4v',
+    'avi',
+    'mov',
+    'webm',
+    'wmv',
+    'flv',
+    'ts'
+  ];
 
   String _ago(int ms) {
-    final d = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    final d =
+        DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
     if (d.inMinutes < 1) return 'ahora';
     if (d.inHours < 1) return 'hace ${d.inMinutes} min';
     if (d.inDays < 1) return 'hace ${d.inHours} h';
@@ -674,11 +733,18 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Añadir "${r.label}"'),
-        content: Text('${p.basename(path)}\n\n¿Copiar el archivo a la biblioteca o moverlo?'),
+        content: Text(
+            '${p.basename(path)}\n\n¿Copiar el archivo a la biblioteca o moverlo?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Copiar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Mover')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Copiar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Mover')),
         ],
       ),
     );
@@ -734,10 +800,15 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Quitar "${r.label}"'),
-        content: const Text('Se borra la petición para todos los dispositivos.'),
+        content:
+            const Text('Se borra la petición para todos los dispositivos.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Quitar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Quitar')),
         ],
       ),
     );
@@ -745,363 +816,447 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
   }
 
   Widget _requestsPage(MediaServer? s) {
-    final list = s != null && s.running ? s.requestList : const <MovieRequestInfo>[];
+    final list =
+        s != null && s.running ? s.requestList : const <MovieRequestInfo>[];
     final pending = list.where((r) => !r.inLibrary).length;
-    const noPoster = ColoredBox(color: Colors.black26, child: Icon(Icons.movie));
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Text('Peticiones', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(width: 12),
-          if (pending > 0) Badge(label: Text('$pending')),
-        ]),
-        const SizedBox(height: 12),
-        Expanded(
-          child: list.isEmpty
-              ? const Center(
-                  child: Text('Ninguna petición por ahora.',
-                      style: TextStyle(color: Colors.white60)))
-              : GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 520, mainAxisExtent: 132),
-                  itemCount: list.length,
-                  itemBuilder: (_, i) {
-                    final r = list[i];
-                    return Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Row(children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: SizedBox(
-                              width: 70,
-                              height: 105,
-                              child: r.posterUrl == null
-                                  ? noPoster
-                                  : Image.network(r.posterUrl!,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => noPoster),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(r.label,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600)),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                      r.inLibrary
-                                          ? (r.type == 'tv'
-                                              ? 'Serie · Ya está en la biblioteca. Puedes añadir más capítulos o temporadas.'
-                                              : 'Ya está en la biblioteca')
-                                          : '${r.type == 'tv' ? 'Serie · ' : ''}Pedida por ${r.by.join(', ')} · ${_ago(r.createdMs)}',
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 12, color: Colors.white60)),
-                                  if (_importing.contains(_impKey(r)))
-                                    const Padding(
-                                        padding: EdgeInsets.only(top: 6),
-                                        child: LinearProgressIndicator()),
-                                ]),
-                          ),
-                          Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                if (r.type == 'tv')
-                                  // Una serie se puede ampliar siempre: más capítulos o temporadas.
-                                  IconButton(
-                                      icon: Icon(Icons.playlist_add,
-                                          color: r.inLibrary
-                                              ? Colors.greenAccent
-                                              : null),
-                                      tooltip: r.inLibrary
-                                          ? 'Añadir más capítulos o temporadas'
-                                          : 'Añadir capítulos a la biblioteca',
-                                      onPressed: _importing.contains(_impKey(r))
-                                          ? null
-                                          : () => _addToLibrary(r))
-                                else if (r.inLibrary)
-                                  const Padding(
-                                      padding: EdgeInsets.all(8),
-                                      child: Icon(Icons.check_circle,
-                                          color: Colors.greenAccent))
-                                else
-                                  IconButton(
-                                      icon: const Icon(Icons.library_add),
-                                      tooltip: 'Añadir a la biblioteca',
-                                      onPressed: _importing.contains(_impKey(r))
-                                          ? null
-                                          : () => _addToLibrary(r)),
-                                PopupMenuButton<String>(
-                                  onSelected: (v) {
-                                    if (v == 'copy') {
-                                      Clipboard.setData(ClipboardData(text: r.label));
-                                    }
-                                    if (v == 'tmdb') {
-                                      Process.run('cmd', [
-                                        '/c',
-                                        'start',
-                                        '',
-                                        'https://www.themoviedb.org/${r.type == 'tv' ? 'tv' : 'movie'}/${r.tmdbId}'
-                                      ]);
-                                    }
-                                    if (v == 'delete') _deleteRequest(r);
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(value: 'copy', child: Text('Copiar título')),
-                                    PopupMenuItem(value: 'tmdb', child: Text('Abrir en TMDB')),
-                                    PopupMenuItem(value: 'delete', child: Text('Quitar petición')),
-                                  ],
-                                ),
-                              ]),
-                        ]),
+    const noPoster = ColoredBox(
+        color: Pal.raised,
+        child: Icon(Icons.movie_outlined, color: Pal.faint));
+    return PageFrame(
+      title: 'Peticiones',
+      subtitle: list.isEmpty
+          ? null
+          : pending > 0
+              ? '$pending ${pending == 1 ? 'pendiente' : 'pendientes'} de ${list.length}'
+              : 'Todo está en la biblioteca',
+      child: list.isEmpty
+          ? const EmptyState(
+              icon: Icons.inbox_outlined,
+              title: 'Ninguna petición por ahora',
+              message:
+                  'Cuando alguien pida una película o serie desde la app, aparecerá aquí y te llegará un aviso de Windows.')
+          : GridView.builder(
+              padding: const EdgeInsets.only(bottom: 24),
+              gridDelegate: cardGrid(maxExtent: 540, extent: 136),
+              itemCount: list.length,
+              itemBuilder: (_, i) {
+                final r = list[i];
+                final busy = _importing.contains(_impKey(r));
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 72,
+                          height: 108,
+                          child: r.posterUrl == null
+                              ? noPoster
+                              : Image.network(r.posterUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => noPoster),
+                        ),
                       ),
-                    );
-                  },
-                ),
-        ),
-      ]),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(r.label,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14.5)),
+                              const SizedBox(height: 6),
+                              Wrap(spacing: 6, runSpacing: 4, children: [
+                                if (r.type == 'tv')
+                                  const Pill('Serie',
+                                      color: Pal.accent, icon: Icons.tv),
+                                if (r.inLibrary)
+                                  const Pill('En biblioteca',
+                                      color: Pal.ok,
+                                      icon: Icons.check_circle_outline),
+                              ]),
+                              const SizedBox(height: 6),
+                              Text(
+                                  r.inLibrary
+                                      ? (r.type == 'tv'
+                                          ? 'Puedes añadir más capítulos o temporadas.'
+                                          : 'Ya se puede ver en la app.')
+                                      : 'Pedida por ${r.by.join(', ')} · ${_ago(r.createdMs)}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 12, color: Pal.dim)),
+                              if (busy)
+                                const Padding(
+                                    padding: EdgeInsets.only(top: 6),
+                                    child: LinearProgressIndicator(
+                                        minHeight: 3)),
+                            ]),
+                      ),
+                      Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (r.type == 'tv')
+                              // Una serie se puede ampliar siempre: más capítulos o temporadas.
+                              IconButton(
+                                  icon: Icon(Icons.playlist_add,
+                                      color: r.inLibrary ? Pal.ok : null),
+                                  tooltip: r.inLibrary
+                                      ? 'Añadir más capítulos o temporadas'
+                                      : 'Añadir capítulos a la biblioteca',
+                                  onPressed:
+                                      busy ? null : () => _addToLibrary(r))
+                            else if (r.inLibrary)
+                              const Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Icon(Icons.check_circle,
+                                      color: Pal.ok))
+                            else
+                              IconButton(
+                                  icon: const Icon(Icons.library_add),
+                                  tooltip: 'Añadir a la biblioteca',
+                                  onPressed:
+                                      busy ? null : () => _addToLibrary(r)),
+                            PopupMenuButton<String>(
+                              onSelected: (v) {
+                                if (v == 'copy') {
+                                  Clipboard.setData(
+                                      ClipboardData(text: r.label));
+                                }
+                                if (v == 'tmdb') {
+                                  Process.run('cmd', [
+                                    '/c',
+                                    'start',
+                                    '',
+                                    'https://www.themoviedb.org/${r.type == 'tv' ? 'tv' : 'movie'}/${r.tmdbId}'
+                                  ]);
+                                }
+                                if (v == 'delete') _deleteRequest(r);
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                    value: 'copy',
+                                    child: Text('Copiar título')),
+                                PopupMenuItem(
+                                    value: 'tmdb',
+                                    child: Text('Abrir en TMDB')),
+                                PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Quitar petición')),
+                              ],
+                            ),
+                          ]),
+                    ]),
+                  ),
+                );
+              },
+            ),
     );
   }
 
   // ---------- ajustes ----------
-  Widget _card(String title, List<Widget> children) => Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(color: Colors.white70)),
-            const SizedBox(height: 8),
-            ...children,
-          ])));
-
   Widget _settingsPage(MediaServer? s) {
     final running = s != null && s.running;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1100),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final folder = Panel(title: 'Carpeta y puerto', icon: Icons.folder_outlined, children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+        decoration: BoxDecoration(
+            color: Pal.raised,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Pal.line)),
+        child: Row(children: [
+          const Icon(Icons.folder, color: Pal.dim, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(_root.isEmpty ? 'Elige la carpeta de videos' : _root,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: _root.isEmpty ? Pal.dim : Pal.text)),
+          ),
+          TextButton(onPressed: _pickFolder, child: const Text('Cambiar')),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      TextFormField(
+        initialValue: '$_port',
+        keyboardType: TextInputType.number,
+        decoration: fieldDeco('Puerto', helper: 'Pulsa Enter para aplicar'),
+        onFieldSubmitted: _setPort,
+      ),
+    ]);
+    final tmdb = Panel(title: 'Carátulas y sinopsis (TMDB)', icon: Icons.image_search_outlined, children: [
+      TextFormField(
+        initialValue: _tmdbKey,
+        obscureText: true,
+        decoration: fieldDeco('Clave de API de TMDB',
+            helper:
+                'Gratis en themoviedb.org → Ajustes → API. Pulsa Enter para aplicar. Sin clave puedes poner carátulas desde tu PC o una URL.'),
+        onFieldSubmitted: _setTmdbKey,
+      ),
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: running && s.tmdbEnabled
+            ? const Pill('TMDB activo', color: Pal.ok, dot: true)
+            : const Pill('TMDB desactivado', color: Pal.faint, dot: true),
+      ),
+    ]);
+    final connection = Panel(title: 'Conexión de dispositivos', icon: Icons.wifi_tethering, children: [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Conexión automática (sin PIN)'),
+        subtitle: Text(
+            _openAccess
+                ? 'Los dispositivos con Lumen se conectan solos con un PIN fijo que la app ya trae: no piden PIN, IP ni puerto.'
+                : 'Cada dispositivo nuevo debe escribir el PIN para conectarse.',
+            style: const TextStyle(color: Pal.dim)),
+        value: _openAccess,
+        onChanged: _setOpenAccess,
+      ),
+      if (_openAccess)
+        Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+              color: Pal.warn.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Pal.warn.withValues(alpha: 0.28))),
+          child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.warning_amber_rounded, size: 18, color: Pal.warn),
+            SizedBox(width: 10),
             Expanded(
-              child: Column(children: [
-                _card('Carpeta y puerto', [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.folder),
-                    title: Text(_root.isEmpty ? 'Elige la carpeta de videos' : _root,
-                        maxLines: 2, overflow: TextOverflow.ellipsis),
-                    trailing: TextButton(
-                        onPressed: _pickFolder, child: const Text('Cambiar')),
-                  ),
-                  TextFormField(
-                    initialValue: '$_port',
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                        labelText: 'Puerto (Enter para aplicar)'),
-                    onFieldSubmitted: _setPort,
-                  ),
-                ]),
-                _card('Carátulas y sinopsis (TMDB)', [
-                  TextFormField(
-                    initialValue: _tmdbKey,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                        labelText: 'Clave de API de TMDB (Enter para aplicar)',
-                        helperText:
-                            'Gratis en themoviedb.org → Ajustes → API. Sin clave puedes poner carátulas desde tu PC o una URL.'),
-                    onFieldSubmitted: _setTmdbKey,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(running && s.tmdbEnabled ? 'TMDB activo' : 'TMDB desactivado',
-                      style: TextStyle(
-                          color: running && s.tmdbEnabled
-                              ? Colors.greenAccent
-                              : Colors.grey)),
-                ]),
-              ]),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(children: [
-                _card('Conexión de dispositivos', [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Conexión automática (sin PIN)'),
-                    subtitle: Text(
-                        _openAccess
-                            ? 'Los dispositivos con Lumen se conectan solos con un PIN fijo que la app ya trae: no piden PIN, IP ni puerto.'
-                            : 'Cada dispositivo nuevo debe escribir el PIN para conectarse.',
-                        style: const TextStyle(color: Colors.white60)),
-                    value: _openAccess,
-                    onChanged: _setOpenAccess,
-                  ),
-                  if (_openAccess)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4),
-                      child: Text(
-                          'El PIN fijo va dentro de la app, así que no es un candado real: '
-                          'cualquiera que lo saque de ella podría entrar. Úsalo solo en una red de '
-                          'confianza (la de tu casa) y no abras el puerto a internet con esto activado.',
-                          style: TextStyle(color: Colors.orangeAccent, fontSize: 12.5)),
-                    )
-                  else ...[
-                    const SizedBox(height: 8),
-                    Center(
-                        child: Text(running ? s.pin : '------',
-                            style: const TextStyle(
-                                fontSize: 40,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 8))),
-                    const SizedBox(height: 4),
-                    const Text(
-                        'Introdúcelo en la app del móvil. Cambia tras cada emparejamiento.',
-                        style: TextStyle(color: Colors.white60)),
-                  ],
-                ]),
-                _card('Actualización del cliente Android', [
-                  Text(
-                      running && s.updateVersion != null
-                          ? 'Se ofrece la versión ${s.updateVersion}'
-                          : 'Sin APK en la carpeta',
-                      style: TextStyle(
-                          color: running && s.updateVersion != null
-                              ? Colors.greenAccent
-                              : Colors.grey)),
-                  for (final e in (running ? s.updateSkipped : const <String, String>{}).entries)
-                    Text('Ignorado ${e.key}: ${e.value}',
-                        style: const TextStyle(color: Colors.orangeAccent)),
-                  const SizedBox(height: 4),
-                  const Text(
-                      'Deja aquí el .apk nuevo (mismo paquete y misma firma, versionCode mayor). '
-                      'Los móviles lo detectan y se actualizan solos.',
-                      style: TextStyle(color: Colors.white60)),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                        onPressed: s == null ? null : () => _openUpdatesFolder(s),
-                        icon: const Icon(Icons.folder_open),
-                        label: const Text('Abrir carpeta de actualizaciones')),
-                  ),
-                ]),
-                _card('Sistema', [
-                  SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Iniciar con Windows (en la bandeja)'),
-                      value: _autostart,
-                      onChanged: _toggleAutostart),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                        onPressed: _openFirewall,
-                        icon: const Icon(Icons.shield_outlined),
-                        label: const Text('Abrir puertos en el firewall')),
-                  ),
-                ]),
-              ]),
+              child: Text(
+                  'El PIN fijo va dentro de la app, así que no es un candado real: '
+                  'cualquiera que lo saque de ella podría entrar. Úsalo solo en una red de '
+                  'confianza (la de tu casa) y no abras el puerto a internet con esto activado.',
+                  style: TextStyle(color: Pal.warn, fontSize: 12.5, height: 1.4)),
             ),
           ]),
+        )
+      else ...[
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          decoration: BoxDecoration(
+              color: Pal.raised,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Pal.line)),
+          child: Center(
+              child: Text(running ? s.pin : '------',
+                  style: const TextStyle(
+                      fontSize: 38, fontWeight: FontWeight.w800, letterSpacing: 10))),
         ),
+        const SizedBox(height: 8),
+        const Text('Introdúcelo en la app del móvil. Cambia tras cada emparejamiento.',
+            style: TextStyle(color: Pal.dim, fontSize: 12.5)),
+      ],
+    ]);
+    final update = Panel(title: 'Actualización del cliente Android', icon: Icons.system_update_alt, children: [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: running && s.updateVersion != null
+            ? Pill('Se ofrece la versión ${s.updateVersion}', color: Pal.ok, icon: Icons.check_circle_outline)
+            : const Pill('Sin APK en la carpeta', color: Pal.faint, icon: Icons.inventory_2_outlined),
       ),
+      for (final e in (running ? s.updateSkipped : const <String, String>{}).entries)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Ignorado ${e.key}: ${e.value}',
+              style: const TextStyle(color: Pal.warn, fontSize: 12.5)),
+        ),
+      const SizedBox(height: 10),
+      const Text(
+          'Deja aquí el .apk nuevo (mismo paquete y misma firma, versionCode mayor). '
+          'Los móviles lo detectan y se actualizan solos.',
+          style: TextStyle(color: Pal.dim, fontSize: 12.5, height: 1.4)),
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+            onPressed: s == null ? null : () => _openUpdatesFolder(s),
+            icon: const Icon(Icons.folder_open, size: 18),
+            label: const Text('Abrir carpeta de actualizaciones')),
+      ),
+    ]);
+    final system = Panel(title: 'Sistema', icon: Icons.tune_rounded, children: [
+      SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Iniciar con Windows (en la bandeja)'),
+          value: _autostart,
+          onChanged: _toggleAutostart),
+      const SizedBox(height: 6),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+            onPressed: _openFirewall,
+            icon: const Icon(Icons.shield_outlined, size: 18),
+            label: const Text('Abrir puertos en el firewall')),
+      ),
+    ]);
+
+    return PageFrame(
+      title: 'Ajustes',
+      subtitle: 'Carpeta, conexión y mantenimiento del servidor',
+      child: LayoutBuilder(builder: (context, c) {
+        final two = c.maxWidth >= 860;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 24),
+          child: two
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Column(children: [folder, tmdb])),
+                  const SizedBox(width: 16),
+                  Expanded(child: Column(children: [connection, update, system])),
+                ])
+              : Column(children: [folder, connection, tmdb, update, system]),
+        );
+      }),
     );
   }
 
   // ---------- registro ----------
-  Widget _logPage() => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text('Registro', style: Theme.of(context).textTheme.titleLarge),
-            const Spacer(),
-            TextButton.icon(
-                onPressed: () => Clipboard.setData(
-                    ClipboardData(text: appLog.value.join('\n'))),
-                icon: const Icon(Icons.copy, size: 18),
-                label: const Text('Copiar')),
-            TextButton.icon(
-                onPressed: () => appLog.value = const [],
-                icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                label: const Text('Limpiar')),
-          ]),
-          const SizedBox(height: 8),
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                  color: Colors.black26, borderRadius: BorderRadius.circular(8)),
-              child: ValueListenableBuilder<List<String>>(
-                valueListenable: appLog,
-                builder: (_, lines, __) => SingleChildScrollView(
-                  reverse: true,
-                  child: SelectableText(
-                    lines.isEmpty ? '(vacío)' : lines.join('\n'),
-                    style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
-                  ),
-                ),
+  Widget _logPage() => PageFrame(
+        title: 'Registro',
+        subtitle: 'Todo lo que imprime el servidor (últimas 300 líneas)',
+        actions: [
+          OutlinedButton.icon(
+              onPressed: () => Clipboard.setData(
+                  ClipboardData(text: appLog.value.join('\n'))),
+              icon: const Icon(Icons.copy, size: 17),
+              label: const Text('Copiar')),
+          OutlinedButton.icon(
+              onPressed: () => appLog.value = const [],
+              icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+              label: const Text('Limpiar')),
+        ],
+        child: Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 20),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: const Color(0xFF07090D),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Pal.line)),
+          child: ValueListenableBuilder<List<String>>(
+            valueListenable: appLog,
+            builder: (_, lines, __) => SingleChildScrollView(
+              reverse: true,
+              child: SelectableText.rich(
+                lines.isEmpty
+                    ? const TextSpan(
+                        text: '(vacío)', style: TextStyle(color: Pal.faint))
+                    : TextSpan(children: [
+                        for (final l in lines)
+                          TextSpan(
+                              text: '$l\n',
+                              style: TextStyle(
+                                  color: l.contains('ERROR')
+                                      ? Pal.bad
+                                      : Pal.dim)),
+                      ]),
+                style: const TextStyle(
+                    fontFamily: 'Consolas', fontSize: 12.5, height: 1.5),
               ),
             ),
           ),
-        ]),
+        ),
       );
 
   // ---------- interfaz ----------
-  /// Barra superior: estado, direcciones, PIN y botón de iniciar/detener.
-  Widget _header(MediaServer? s) {
+  /// Barra superior: estado, direcciones (se copian al pulsarlas), acceso y botón de iniciar/detener.
+  Widget _topBar(MediaServer? s, Bp bp) {
     final running = s != null && s.running;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-      child: Row(children: [
-        Icon(Icons.circle, size: 14, color: running ? Colors.greenAccent : Colors.grey),
-        const SizedBox(width: 8),
-        Text(running ? 'En marcha · ${s.videoCount} videos' : 'Detenido',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(width: 20),
-        if (running)
-          Expanded(
-              child: SelectableText(_addresses.join('   ·   '),
-                  maxLines: 1, style: const TextStyle(color: Colors.white70)))
-        else
-          const Spacer(),
-        if (running && !_openAccess) ...[
-          const Text('PIN ', style: TextStyle(color: Colors.white60)),
-          Text(s.pin,
-              style: const TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.bold, letterSpacing: 4)),
-          const SizedBox(width: 20),
-        ] else if (running) ...[
-          const Icon(Icons.wifi_tethering, size: 18, color: Colors.greenAccent),
-          const SizedBox(width: 6),
-          const Text('Conexión automática',
-              style: TextStyle(color: Colors.white70)),
-          const SizedBox(width: 20),
-        ],
-        FilledButton(
-            onPressed: _busy || _root.isEmpty ? null : (running ? _stop : _start),
-            child: Text(running ? 'Detener' : 'Iniciar')),
-      ]),
+    final compact = bp == Bp.compact;
+    final status = Pill(
+        running ? 'En marcha · ${s.videoCount} videos' : 'Detenido',
+        color: running ? Pal.ok : Pal.faint,
+        dot: true);
+    final Widget button = running
+        ? FilledButton.tonalIcon(
+            onPressed: _busy ? null : _stop,
+            icon: const Icon(Icons.stop_rounded, size: 20),
+            label: const Text('Detener'))
+        : FilledButton.icon(
+            onPressed: _busy || _root.isEmpty ? null : _start,
+            icon: _busy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.play_arrow_rounded, size: 20),
+            label: Text(_busy ? 'Iniciando…' : 'Iniciar'));
+    final Widget? access = !running
+        ? null
+        : _openAccess
+            ? const Pill('Conexión automática',
+                color: Pal.ok, icon: Icons.wifi_tethering)
+            : _PinChip(pin: s.pin);
+    final Widget addresses = running
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final a in _addresses)
+                Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: _AddrChip(a)),
+            ]),
+          )
+        : Text(
+            _root.isEmpty
+                ? 'Elige la carpeta de videos en Ajustes para empezar.'
+                : 'El servidor está detenido.',
+            style: const TextStyle(color: Pal.dim, fontSize: 13));
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 22, vertical: 11),
+      decoration: const BoxDecoration(
+          color: Pal.surface,
+          border: Border(bottom: BorderSide(color: Pal.line))),
+      child: compact
+          ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: status),
+                const Spacer(),
+                button,
+              ]),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: addresses),
+                if (access != null) ...[const SizedBox(width: 8), access],
+              ]),
+            ])
+          : Row(children: [
+              status,
+              const SizedBox(width: 18),
+              Expanded(child: addresses),
+              if (access != null) ...[const SizedBox(width: 14), access],
+              const SizedBox(width: 14),
+              button,
+            ]),
     );
   }
 
-  Widget _banner(String text, Color color) => Container(
+  Widget _banner(String text, Color color, {IconData icon = Icons.info_outline}) =>
+      Container(
         width: double.infinity,
-        color: color.withOpacity(0.12),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-        child: Text(text, style: TextStyle(color: color, fontSize: 12.5)),
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.30))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Text(text,
+                  style: TextStyle(color: color, fontSize: 12.5, height: 1.4))),
+        ]),
       );
 
   Widget _body(MediaServer? s) {
@@ -1129,93 +1284,333 @@ class _HomePageState extends State<HomePage> with TrayListener, WindowListener {
     final s = _server;
     final running = s != null && s.running;
     return Scaffold(
-      body: StreamBuilder<void>(
-        stream: s?.changes,
-        builder: (context, _) {
-          final pending = running ? s.requestList.where((r) => !r.inLibrary).length : 0;
-          final online = running ? s.pairedList.where((d) => d.connected).length : 0;
-          return Column(children: [
-            _header(s),
-            if (_error != null) _banner(_error!, Colors.redAccent),
-            if (running && !s.hasFfmpeg)
-              _banner(
-                  'No se encontró ffmpeg/ffprobe: sin miniaturas, metadatos ni transcodificación. '
-                  'Copia ffmpeg.exe y ffprobe.exe junto a este programa.',
-                  Colors.amber),
-            const Divider(height: 1),
-            Expanded(
-              child: Row(children: [
-                NavigationRail(
+      body: LayoutBuilder(builder: (context, c) {
+        final bp = bpFor(c.maxWidth);
+        return StreamBuilder<void>(
+          stream: s?.changes,
+          builder: (context, _) {
+            final pending =
+                running ? s.requestList.where((r) => !r.inLibrary).length : 0;
+            final online =
+                running ? s.pairedList.where((d) => d.connected).length : 0;
+            final badges = [0, pending, online, 0, 0, 0];
+
+            final content = Column(children: [
+              _topBar(s, bp),
+              if (_error != null)
+                _banner(_error!, Pal.bad, icon: Icons.error_outline),
+              if (running && !s.hasFfmpeg)
+                _banner(
+                    'No se encontró ffmpeg/ffprobe: sin miniaturas, metadatos ni transcodificación. '
+                    'Copia ffmpeg.exe y ffprobe.exe junto a este programa.',
+                    Pal.warn,
+                    icon: Icons.warning_amber_rounded),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  layoutBuilder: (current, previous) => Stack(
+                      fit: StackFit.expand,
+                      children: [...previous, if (current != null) current]),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween(
+                              begin: const Offset(0, 0.012), end: Offset.zero)
+                          .animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: KeyedSubtree(key: ValueKey(_page), child: _body(s)),
+                ),
+              ),
+            ]);
+
+            if (bp == Bp.compact) {
+              return Column(children: [
+                Expanded(child: content),
+                NavigationBar(
                   selectedIndex: _page,
-                  labelType: NavigationRailLabelType.all,
                   onDestinationSelected: (i) => setState(() => _page = i),
                   destinations: [
-                    const NavigationRailDestination(
-                        icon: Icon(Icons.video_library_outlined),
-                        selectedIcon: Icon(Icons.video_library),
-                        label: Text('Biblioteca')),
-                    NavigationRailDestination(
+                    for (var i = 0; i < _dests.length; i++)
+                      NavigationDestination(
+                        label: _dests[i].label,
                         icon: Badge(
-                            isLabelVisible: pending > 0,
-                            label: Text('$pending'),
-                            child: const Icon(Icons.playlist_add_outlined)),
+                            isLabelVisible: badges[i] > 0,
+                            label: Text('${badges[i]}'),
+                            child: Icon(_dests[i].icon)),
                         selectedIcon: Badge(
-                            isLabelVisible: pending > 0,
-                            label: Text('$pending'),
-                            child: const Icon(Icons.playlist_add)),
-                        label: const Text('Peticiones')),
-                    NavigationRailDestination(
-                        icon: Badge(
-                            isLabelVisible: online > 0,
-                            label: Text('$online'),
-                            child: const Icon(Icons.devices_outlined)),
-                        selectedIcon: Badge(
-                            isLabelVisible: online > 0,
-                            label: Text('$online'),
-                            child: const Icon(Icons.devices)),
-                        label: const Text('Dispositivos')),
-                    const NavigationRailDestination(
-                        icon: Icon(Icons.account_circle_outlined),
-                        selectedIcon: Icon(Icons.account_circle),
-                        label: Text('Perfiles')),
-                    const NavigationRailDestination(
-                        icon: Icon(Icons.settings_outlined),
-                        selectedIcon: Icon(Icons.settings),
-                        label: Text('Ajustes')),
-                    const NavigationRailDestination(
-                        icon: Icon(Icons.terminal_outlined),
-                        selectedIcon: Icon(Icons.terminal),
-                        label: Text('Registro')),
+                            isLabelVisible: badges[i] > 0,
+                            label: Text('${badges[i]}'),
+                            child: Icon(_dests[i].selectedIcon)),
+                      ),
                   ],
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: _body(s)),
-              ]),
-            ),
-          ]);
-        },
-      ),
+              ]);
+            }
+            return Row(children: [
+              _SideNav(
+                  selected: _page,
+                  onSelect: (i) => setState(() => _page = i),
+                  badges: badges,
+                  extended: bp == Bp.wide),
+              Expanded(child: content),
+            ]);
+          },
+        );
+      }),
     );
   }
 }
 
-/// Punto de color con su etiqueta (leyenda de la lista de dispositivos).
-class _Dot extends StatelessWidget {
-  const _Dot({required this.color, required this.label});
-  final Color color;
+// ---------- navegación ----------
+class _Dest {
+  const _Dest(this.label, this.icon, this.selectedIcon);
   final String label;
+  final IconData icon, selectedIcon;
+}
+
+const _dests = [
+  _Dest('Biblioteca', Icons.video_library_outlined, Icons.video_library),
+  _Dest('Peticiones', Icons.playlist_add_outlined, Icons.playlist_add_check),
+  _Dest('Dispositivos', Icons.devices_outlined, Icons.devices),
+  _Dest('Perfiles', Icons.account_circle_outlined, Icons.account_circle),
+  _Dest('Ajustes', Icons.settings_outlined, Icons.settings),
+  _Dest('Registro', Icons.terminal_outlined, Icons.terminal),
+];
+
+/// Barra lateral propia: con textos en ventanas anchas y solo iconos en las medianas.
+class _SideNav extends StatelessWidget {
+  const _SideNav({
+    required this.selected,
+    required this.onSelect,
+    required this.badges,
+    required this.extended,
+  });
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final List<int> badges;
+  final bool extended;
+
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.circle, size: 10, color: color),
-        const SizedBox(width: 6),
-        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 12)),
-      ]);
+  Widget build(BuildContext context) => Container(
+        width: extended ? 236 : 76,
+        decoration: const BoxDecoration(
+            color: Pal.surface,
+            border: Border(right: BorderSide(color: Pal.line))),
+        child: Column(children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(extended ? 18 : 0, 20, extended ? 18 : 0, 16),
+            child: Row(
+                mainAxisAlignment:
+                    extended ? MainAxisAlignment.start : MainAxisAlignment.center,
+                children: [
+                  const _Logo(),
+                  if (extended) ...[
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('Mi Streaming',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2)),
+                            Text('Servidor',
+                                style:
+                                    TextStyle(fontSize: 12, color: Pal.dim)),
+                          ]),
+                    ),
+                  ],
+                ]),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                for (var i = 0; i < _dests.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: _NavTile(
+                      dest: _dests[i],
+                      selected: i == selected,
+                      badge: badges[i],
+                      extended: extended,
+                      onTap: () => onSelect(i),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      );
+}
+
+class _Logo extends StatelessWidget {
+  const _Logo();
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Pal.accent, Pal.accentDeep]),
+          boxShadow: [
+            BoxShadow(
+                color: Pal.accentDeep.withValues(alpha: 0.45), blurRadius: 14)
+          ],
+        ),
+        child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
+      );
+}
+
+class _NavTile extends StatelessWidget {
+  const _NavTile({
+    required this.dest,
+    required this.selected,
+    required this.badge,
+    required this.extended,
+    required this.onTap,
+  });
+  final _Dest dest;
+  final bool selected, extended;
+  final int badge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? Pal.accent : Pal.dim;
+    final tile = AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      height: 46,
+      decoration: BoxDecoration(
+        color:
+            selected ? Pal.accent.withValues(alpha: 0.14) : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          hoverColor: Pal.hover.withValues(alpha: 0.7),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: extended ? 14 : 0),
+            child: Row(
+                mainAxisAlignment: extended
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.center,
+                children: [
+                  Badge(
+                    isLabelVisible: badge > 0 && !extended,
+                    label: Text('$badge'),
+                    child: Icon(selected ? dest.selectedIcon : dest.icon,
+                        size: 22, color: color),
+                  ),
+                  if (extended) ...[
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text(dest.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 14,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                              color: selected ? Pal.text : Pal.dim)),
+                    ),
+                    if (badge > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: Pal.accent.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(10)),
+                        child: Text('$badge',
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Pal.accent)),
+                      ),
+                  ],
+                ]),
+          ),
+        ),
+      ),
+    );
+    return extended ? tile : Tooltip(message: dest.label, child: tile);
+  }
+}
+
+/// Dirección del servidor; al pulsarla se copia.
+class _AddrChip extends StatelessWidget {
+  const _AddrChip(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Copiar dirección',
+        child: Material(
+          color: Pal.raised,
+          shape: const StadiumBorder(side: BorderSide(color: Pal.line)),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: () {
+              Clipboard.setData(ClipboardData(text: text));
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  duration: Duration(milliseconds: 1400),
+                  content: Text('Dirección copiada')));
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.link_rounded, size: 15, color: Pal.dim),
+                const SizedBox(width: 6),
+                Text(text,
+                    style: const TextStyle(fontSize: 12.5, color: Pal.text)),
+                const SizedBox(width: 8),
+                const Icon(Icons.copy_rounded, size: 13, color: Pal.faint),
+              ]),
+            ),
+          ),
+        ),
+      );
+}
+
+class _PinChip extends StatelessWidget {
+  const _PinChip({required this.pin});
+  final String pin;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        decoration: BoxDecoration(
+            color: Pal.raised,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Pal.line)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Text('PIN', style: TextStyle(color: Pal.dim, fontSize: 12)),
+          const SizedBox(width: 8),
+          Text(pin,
+              style: const TextStyle(
+                  fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 4)),
+        ]),
+      );
 }
 
 /// Línea de información con icono (versión, última conexión...). Si hay [extra] se
 /// muestra al lado en naranja (p. ej. "Nueva: 0.2.0 (8)").
 class _InfoLine extends StatelessWidget {
-  const _InfoLine({required this.icon, required this.text, this.extra, this.color});
+  const _InfoLine(
+      {required this.icon, required this.text, this.extra, this.color});
   final IconData icon;
   final String text;
   final String? extra;
@@ -1237,12 +1632,13 @@ class _InfoLine extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
               decoration: BoxDecoration(
-                  color: Colors.orangeAccent.withOpacity(0.15),
+                  color: Pal.warn.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10)),
               child: Text(extra!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+                  style: const TextStyle(
+                      color: Pal.warn, fontSize: 12)),
             ),
           ),
         ],
@@ -1294,12 +1690,13 @@ class _RenameDialogState extends State<_RenameDialog> {
         autofocus: true,
         maxLength: 40,
         decoration: InputDecoration(
-            labelText: 'Nombre',
-            helperText: 'Original: ${d.deviceName}'),
+            labelText: 'Nombre', helperText: 'Original: ${d.deviceName}'),
         onSubmitted: (v) => Navigator.pop(context, v),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar')),
         if (d.alias != null)
           TextButton(
               onPressed: () => Navigator.pop(context, ''),
@@ -1328,7 +1725,8 @@ int _natural(String a, String b) {
   final y = [for (final m in re.allMatches(b.toLowerCase())) m[0]!];
   for (var i = 0; i < x.length && i < y.length; i++) {
     final nx = int.tryParse(x[i]), ny = int.tryParse(y[i]);
-    final c = nx != null && ny != null ? nx.compareTo(ny) : x[i].compareTo(y[i]);
+    final c =
+        nx != null && ny != null ? nx.compareTo(ny) : x[i].compareTo(y[i]);
     if (c != 0) return c;
   }
   return x.length.compareTo(y.length);
@@ -1435,7 +1833,8 @@ class _EpisodesDialogState extends State<_EpisodesDialog> {
       final e = int.tryParse(r.episode.text.trim());
       final name = p.basename(r.path);
       if (s == null || s < 0 || s > 99) {
-        return _fail('Temporada inválida en "$name" (de 0 a 99; 0 = especiales).');
+        return _fail(
+            'Temporada inválida en "$name" (de 0 a 99; 0 = especiales).');
       }
       if (e == null || e < 1 || e > 999) {
         return _fail('Capítulo inválido en "$name" (de 1 a 999).');
@@ -1470,7 +1869,7 @@ class _EpisodesDialogState extends State<_EpisodesDialog> {
     return AlertDialog(
       title: Text('Añadir a "${widget.label}"'),
       content: SizedBox(
-        width: 640,
+        width: dialogWidth(context, 640),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1478,7 +1877,7 @@ class _EpisodesDialogState extends State<_EpisodesDialog> {
             const Text(
                 'Cada temporada se guarda en su subcarpeta dentro de la carpeta de la serie '
                 '(Temporada 01, Temporada 02...). Revisa la temporada y el capítulo de cada archivo.',
-                style: TextStyle(fontSize: 12, color: Colors.white60)),
+                style: TextStyle(fontSize: 12, color: Pal.dim)),
             const SizedBox(height: 12),
             Row(children: [
               const Text('Temporada para todos:'),

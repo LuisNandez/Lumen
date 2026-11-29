@@ -57,10 +57,15 @@ class _BookNotificationGateState extends ConsumerState<BookNotificationGate>
     final raw = await BookPlayback.channel.invokeMethod<String>('takeLink');
     if (!mounted || raw == null) return;
     final data = jsonDecode(raw) as Map;
-    final book = AudioBook.fromJson(data['book']);
+    var book = AudioBook.fromJson(data['book']);
     final api = ref.read(apiProvider);
     if (api == null || listeningKey(api, _profile(ref), book) != data['key'])
       return;
+    try {
+      final fresh = (await api.audioBooks()).where((b) => b.id == book.id);
+      if (fresh.isNotEmpty) book = fresh.first;
+    } catch (_) {}
+    if (!mounted) return;
     final nav = Navigator.of(context);
     final target = 'audio/${book.id}';
     var same = false;
@@ -297,10 +302,13 @@ class _BookPageState extends ConsumerState<_BookPage>
         }
         final onDisk = copy != null &&
             book.tracks.every((t) => copy.asset(t.id).existsSync());
+        // Si el libro cambió (p. ej. se añadió un capítulo) la cola que ya está
+        // en memoria tiene las pistas antiguas: hay que reconstruirla.
         if (state.active &&
             !state.ended &&
             state.error == null &&
-            state.local == onDisk) {
+            state.local == onDisk &&
+            state.revision == book.revision) {
           await BookPlayback.command(_key, i == null ? 'play' : 'jump', i ?? 0);
         } else {
           await BookPlayback.open(widget.api, book, _key, copy, index: i ?? -1);
@@ -605,7 +613,14 @@ class DownloadedBooks extends ConsumerWidget {
                     ? 'Disponible sin conexión'
                     : 'Descarga pendiente'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => openBook(context, api, c.book))
+            onTap: () {
+              final fresh = ref
+                  .read(audioBooksProvider)
+                  .valueOrNull
+                  ?.where((b) => b.id == c.book.id);
+              openBook(context, api,
+                  fresh != null && fresh.isNotEmpty ? fresh.first : c.book);
+            })
     ]);
   }
 }

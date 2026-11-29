@@ -53,6 +53,18 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# Build and bundle the native LAN server beside the desktop administrator.
+find_program(CARGO_EXECUTABLE NAMES cargo REQUIRED)
+set(LUMEN_SERVER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../server")
+set(LUMEN_CARGO_TARGET "${CMAKE_CURRENT_BINARY_DIR}/lumen-cargo")
+set(LUMEN_RUST_MODE "$<IF:$<CONFIG:Debug>,debug,release>")
+add_custom_target(lumen_backend
+  COMMAND "${CARGO_EXECUTABLE}" build --locked
+    --manifest-path "${LUMEN_SERVER_DIR}/Cargo.toml"
+    --target-dir "${LUMEN_CARGO_TARGET}"
+    --profile "$<IF:$<CONFIG:Debug>,dev,release>"
+  VERBATIM)
+add_dependencies(${BINARY_NAME} lumen_backend)
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
@@ -72,6 +84,7 @@ endif()
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
+install(FILES "${LUMEN_CARGO_TARGET}/${LUMEN_RUST_MODE}/lumen-server.exe" DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 

@@ -8,7 +8,7 @@ import 'notifications.dart';
 import 'peticiones.dart' show PeticionesScreen;
 import 'remote.dart' show serverOfflineProvider;
 import 'sounds.dart';
-import 'theater.dart' show ShowScreen, playVideo;
+import 'theater.dart' show DetailScreen, ShowScreen;
 import 'tv.dart' show tvModeProvider;
 
 // ===========================================================================
@@ -41,7 +41,8 @@ class NewsBell extends ConsumerWidget {
               backgroundColor: const Color(0x59000000),
               fixedSize: const Size(46, 46))
           : null,
-      constraints: tv ? null : const BoxConstraints(minWidth: 40, minHeight: 48),
+      constraints:
+          tv ? null : const BoxConstraints(minWidth: 40, minHeight: 48),
       padding: tv ? null : const EdgeInsets.symmetric(horizontal: 8),
       icon: Badge(
         isLabelVisible: unread > 0,
@@ -89,20 +90,29 @@ class NewsScreen extends ConsumerWidget {
     ref.invalidate(newsProvider);
   }
 
-  /// Reproduce el primer capítulo nuevo que aún no has visto.
-  Future<void> _play(
-      BuildContext context, WidgetRef ref, Api api, NewsItem n) async {
-    final ep = n.firstPending ?? n.episodes.first;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await api.markNewsRead(showId: n.showId);
-      ref.invalidate(newsProvider);
-      final d = await api.detail(ep.id);
-      if (!context.mounted) return;
-      await playVideo(context, api, d.item);
-    } catch (e) {
-      messenger.showSnackBar(errorSnack(errText(e)));
+  /// Abre el panel de la película pedida (si ya se puede localizar en la biblioteca);
+  /// si no, cae a la pantalla de Peticiones.
+  Future<void> _openInbox(
+      BuildContext context, WidgetRef ref, Api api, InboxItem it) async {
+    ref.read(inboxProvider.notifier).markRead(it.key);
+    final nav = Navigator.of(context);
+    String? videoId;
+    final tmdb = it.type == 'movie' ? int.tryParse(it.key) : null;
+    if (tmdb != null) {
+      try {
+        for (final v in await api.library()) {
+          if (!v.isShow && !v.isEpisode && v.tmdbId == tmdb) {
+            videoId = v.id;
+            break;
+          }
+        }
+      } catch (_) {}
     }
+    if (!context.mounted) return;
+    nav.push(MaterialPageRoute(
+        builder: (_) => videoId != null
+            ? DetailScreen(videoId: videoId)
+            : const PeticionesScreen()));
   }
 
   @override
@@ -157,13 +167,7 @@ class NewsScreen extends ConsumerWidget {
                     ref.read(inboxProvider.notifier).remove(it.key),
                 child: _InboxTile(
                   item: it,
-                  onOpen: () {
-                    ref.read(inboxProvider.notifier).markRead(it.key);
-                    Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const PeticionesScreen()));
-                  },
+                  onOpen: () => _openInbox(context, ref, api, it),
                 ),
               );
             }
@@ -176,7 +180,6 @@ class NewsScreen extends ConsumerWidget {
                   context,
                   MaterialPageRoute(
                       builder: (_) => ShowScreen(showId: n.showId))),
-              onPlay: () => _play(context, ref, api, n),
             );
           },
         ),
@@ -235,33 +238,31 @@ class _InboxTile extends StatelessWidget {
                       cacheWidth: 104,
                       errorBuilder: (_, __, ___) => const ColoredBox(
                           color: Colors.black26,
-                          child:
-                              Icon(Icons.movie_outlined, color: Colors.white38))),
+                          child: Icon(Icons.movie_outlined,
+                              color: Colors.white38))),
             ),
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Ya está disponible',
-                      style: TextStyle(
-                          color: Colors.greenAccent.shade200,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(item.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 15,
-                          fontWeight:
-                              item.read ? FontWeight.w500 : FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text('$what · ${_ago(item.ms)}',
-                      style:
-                          const TextStyle(color: Colors.white54, fontSize: 12)),
-                ]),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Ya está disponible',
+                  style: TextStyle(
+                      color: Colors.greenAccent.shade200,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text(item.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight:
+                          item.read ? FontWeight.w500 : FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text('$what · ${_ago(item.ms)}',
+                  style: const TextStyle(color: Colors.white54, fontSize: 12)),
+            ]),
           ),
           if (!item.read)
             const Padding(
@@ -276,13 +277,10 @@ class _InboxTile extends StatelessWidget {
 
 class _NewsTile extends StatelessWidget {
   const _NewsTile(
-      {required this.api,
-      required this.item,
-      required this.onOpen,
-      required this.onPlay});
+      {required this.api, required this.item, required this.onOpen});
   final Api api;
   final NewsItem item;
-  final VoidCallback onOpen, onPlay;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -302,7 +300,7 @@ class _NewsTile extends StatelessWidget {
       focusColor: Colors.white12,
       onTap: onOpen,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
         child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -327,43 +325,36 @@ class _NewsTile extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(item.show,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 15,
-                          fontWeight:
-                              item.unread ? FontWeight.w800 : FontWeight.w600,
-                          color: item.unread ? Colors.white : Colors.white70)),
-                  const SizedBox(height: 2),
-                  Text(what,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13, color: Colors.white70)),
-                  if (epTitle != null && epTitle.isNotEmpty)
-                    Text(epTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 12, color: Colors.white54)),
-                  const SizedBox(height: 2),
-                  Text(_ago(item.latestMs),
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: item.unread
-                              ? const Color(0xFF6CA6FF)
-                              : Colors.white38)),
-                ]),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.show,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight:
+                          item.unread ? FontWeight.w800 : FontWeight.w600,
+                      color: item.unread ? Colors.white : Colors.white70)),
+              const SizedBox(height: 2),
+              Text(what,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, color: Colors.white70)),
+              if (epTitle != null && epTitle.isNotEmpty)
+                Text(epTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 12, color: Colors.white54)),
+              const SizedBox(height: 2),
+              Text(_ago(item.latestMs),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: item.unread
+                          ? const Color(0xFF6CA6FF)
+                          : Colors.white38)),
+            ]),
           ),
-          IconButton(
-              icon: const Icon(Icons.play_circle_outline),
-              iconSize: 30,
-              tooltip: single ? 'Reproducir' : 'Reproducir ${first.label}',
-              onPressed: onPlay),
         ]),
       ),
     );

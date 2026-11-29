@@ -20,9 +20,12 @@ import 'remote.dart';
 import 'requests.dart';
 import 'segments.dart';
 import 'series.dart';
+import 'server_models.dart';
 import 'transcode.dart';
 import 'updates.dart';
 import 'users.dart';
+
+export 'server_models.dart';
 
 const _mimes = {
   '.mp4': 'video/mp4',
@@ -554,6 +557,11 @@ VideoItem _item(Video v) {
       (pr?['genres'] as List?) ?? (sp?['genres'] as List?) ?? const [];
   // Un capítulo cuenta como identificado si su serie tiene ficha de TMDB.
   final isMatched = (ep != null ? sp : pr)?['tmdbId'] != null;
+  // Solo las películas identificadas llevan id de TMDB (no capítulos ni series).
+  Object? movieTmdb;
+  if (ep == null && pr != null && pr['mediaType'] == 'movie') {
+    movieTmdb = pr['tmdbId'];
+  }
   return VideoItem(v.id, title, v.size,
       durationMs: v.meta?.durationMs,
       width: v.meta?.width,
@@ -576,7 +584,8 @@ VideoItem _item(Video v) {
       season: ep?.season,
       episode: ep?.episode,
       epTitle: epTitle,
-      stillV: (pr?['stillV'] as int?) ?? 0);
+      stillV: (pr?['stillV'] as int?) ?? 0,
+      tmdbId: movieTmdb is int ? movieTmdb : null);
 }
 
 int _watchedAt(Video v) => (_mine(watched)[v.id] as num?)?.toInt() ?? 0;
@@ -1822,87 +1831,6 @@ Future<Response> _serveFile(Request req, File file, String mime) async {
   });
 }
 
-/// Una película o serie de la biblioteca tal como la ve la ventana del servidor.
-class LibraryEntry {
-  const LibraryEntry({
-    required this.id,
-    required this.title,
-    required this.fileName,
-    required this.isShow,
-    required this.matched,
-    required this.hasPoster,
-    this.hasBackdrop = false,
-    this.year,
-    this.rating,
-    this.overview,
-    this.episodes = 0,
-    this.sizeBytes = 0,
-    this.addedMs = 0,
-    this.posterV = 0,
-    this.backdropV = 0,
-    this.guessTitle = '',
-    this.guessYear,
-  });
-  final String id, title, fileName, guessTitle;
-  final bool isShow, matched, hasPoster, hasBackdrop;
-  final int? year, guessYear;
-  final double? rating;
-  final String? overview;
-  final int episodes, sizeBytes, addedMs;
-
-  /// Cambia cada vez que se cambia la carátula (sirve para refrescar la imagen).
-  final int posterV;
-
-  /// Igual, para el fondo horizontal.
-  final int backdropV;
-}
-
-/// Un capítulo de una serie tal como lo ve la ventana del servidor.
-class EpisodeRow {
-  const EpisodeRow({
-    required this.id,
-    required this.season,
-    required this.episode,
-    required this.title,
-    required this.fileName,
-    required this.manual,
-  });
-  final String id, title, fileName;
-  final int season, episode;
-
-  /// true si el nombre lo escribió el usuario (no viene de TMDB ni del archivo).
-  final bool manual;
-}
-
-class ServerConfig {
-  const ServerConfig(
-      {required this.root,
-      required this.dataDir,
-      this.port = 8080,
-      this.name,
-      this.tmdbKey,
-      this.avatarsDir,
-      this.updatesDir,
-      this.openAccess = true,
-      this.language = 'es-MX'});
-  final String root, dataDir, language;
-  final int port;
-  final String? name;
-
-  /// Carpeta con los avatares (.jpg). Por defecto, `avatars/` dentro de [dataDir].
-  final String? avatarsDir;
-
-  /// Carpeta con el .apk del cliente Android. Por defecto, `updates/` dentro de [dataDir].
-  final String? updatesDir;
-
-  /// Clave de TMDB (v3) o token de lectura (v4). Sin ella no hay carátulas automáticas,
-  /// pero los perfiles se siguen pudiendo editar a mano.
-  final String? tmdbKey;
-
-  /// Conexión automática: los dispositivos con la app entran sin PIN (red de confianza).
-  final bool openAccess;
-}
-
 /// Servidor completo (API, streaming, HLS, WebSocket, descubrimiento).
 /// Solo puede haber una instancia en ejecución por proceso.
 class MediaServer {
@@ -2312,7 +2240,8 @@ class MediaServer {
       }
       // Quitar el nombre propio: se pide de nuevo a TMDB o se limpia el perfil.
       await profiles.update(v!.id, {'title': '', 'titleManual': false});
-      final tmdbId = v.showId == null ? null : profiles.profile(v.showId!)?['tmdbId'];
+      final tmdbId =
+          v.showId == null ? null : profiles.profile(v.showId!)?['tmdbId'];
       var restored = false;
       if (tmdbId is int && profiles.enabled) {
         try {
@@ -2322,8 +2251,12 @@ class MediaServer {
         } catch (_) {}
       }
       final cur = profiles.profile(v.id);
-      if (!restored && cur != null && cur['overview'] == null && cur['season'] == null) {
-        profiles.forget([v.id]); // perfil vacío: el escaneo podrá rellenarlo luego
+      if (!restored &&
+          cur != null &&
+          cur['overview'] == null &&
+          cur['season'] == null) {
+        profiles
+            .forget([v.id]); // perfil vacío: el escaneo podrá rellenarlo luego
       }
       n++;
     }
@@ -2621,8 +2554,8 @@ class MediaServer {
               })
           .addHandler(router.call);
       _http = await io.serve(handler, InternetAddress.anyIPv4, config.port);
-      _discovery =
-          await startDiscovery(serverName, config.port, open: () => _auth?.open ?? false);
+      _discovery = await startDiscovery(serverName, config.port,
+          open: () => _auth?.open ?? false);
 
       _subs
         ..add(auth.changes.listen((_) => _changes.add(null)))

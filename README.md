@@ -1,29 +1,47 @@
-# Mi Streaming — fases 1-6
+# Lumen
 
-packages/shared       modelos y constantes (Dart puro)
-packages/server_core  lógica del servidor (API, streaming, HLS, subtítulos, WebSocket, descubrimiento)
-server/               servidor en modo consola (opcional)
-server_app/           servidor con ventana, bandeja e inicio con Windows (recomendado)
-client/               app Flutter (Android; iOS y TV más adelante)
+El servidor de red está implementado en Rust en `server/src/`. La ventana de Windows, escrita en Flutter, administra el proceso `lumen-server.exe`. Los comandos de administración viajan por las tuberías privadas del proceso. El cliente móvil y de TV utiliza la API HTTP, el WebSocket y el descubrimiento UDP de Lumen.
 
-## Servidor de escritorio (Windows) — server_app
+## Servidor con ventana en Windows
+
+Para compilar se necesitan Flutter para Windows, Visual Studio con las herramientas de C++ y Rust estable con Cargo para MSVC. Desde la raíz del repositorio:
+
+```powershell
 cd server_app
-flutter create . --platforms=windows --project-name server_app   # genera windows/ sin tocar lib/
-rm -rf test                                                      # test de ejemplo que ya no aplica
 flutter pub get
-flutter run -d windows
-flutter build windows --release        # -> build\windows\x64\runner\Release\
-- Copia ffmpeg.exe y ffprobe.exe en la carpeta Release, junto a server_app.exe.
-- Datos (tokens, caché, miniaturas, progreso) en %APPDATA%\MiStreaming.
-- Cerrar la ventana la oculta en la bandeja; "Salir" en el menú del icono cierra el servidor.
-- "Abrir puertos en el firewall" crea reglas TCP (API) y UDP 41234 (descubrimiento) en red privada.
-- Opcional, para no ver parpadeo al arrancar con Windows: en windows/runner/flutter_window.cpp,
-  elimina/comenta this->Show() dentro de SetNextFrameCallback (la app ya se oculta sola con --minimized).
-- Para distribuir: comprime la carpeta Release (o crea un instalador con Inno Setup).
+flutter build windows --release
+.\build\windows\x64\runner\Release\server_app.exe
+```
 
-## Servidor de consola
-cd server && dart pub get && dart run bin/server.dart "D:\Videos" 8080
-(los datos van a ./data; tokens.json ahora vive ahí, así que hay que volver a emparejar)
+CMake compila el servidor Rust y lo incluye junto a la ventana. Distribuye la carpeta Release completa. Para las miniaturas, los subtítulos incrustados y HLS, coloca `ffmpeg.exe` y `ffprobe.exe` junto a `lumen-server.exe` o en el PATH. La ventana usa los datos de `%APPDATA%\MiStreaming`.
+
+## Servidor de consola en Rust
+
+```powershell
+cd server
+cargo build --release --locked
+.\target\release\lumen-server.exe "D:\Videos" 8080
+```
+
+En consola, los datos se guardan en `data` dentro del directorio de trabajo. Para usar una instalación anterior, detén su servidor y utiliza la misma carpeta de videos y de datos. Esto conserva los identificadores de la biblioteca, los dispositivos emparejados y el progreso. Para usar en consola los datos de la ventana, define `$env:LUMEN_DATA = "$env:APPDATA\MiStreaming"` antes de iniciar el ejecutable.
+
+El puerto HTTP predeterminado es 8080. El cliente descubre el servidor por UDP 41234 y usa `/ws` para control remoto y salas. La variable `LUMEN_OPEN=0` exige el PIN de seis dígitos que muestra el servidor. La clave de TMDB puede configurarse desde la ventana, con `TMDB_KEY` o como tercer argumento de la consola. El comando `lumen-server.exe avatar --ayuda` muestra las opciones para importar y recortar avatares.
+
+## Pruebas de compatibilidad
+
+Desde la raíz, con FFmpeg, FFprobe y las dependencias de Flutter instaladas en el cliente y el servidor, ejecuta:
+
+```powershell
+cargo test --locked --manifest-path server/Cargo.toml
+cargo build --locked --manifest-path server/Cargo.toml
+dart --packages=client/.dart_tool/package_config.json server/test/flutter_contract.dart server/target/debug/lumen-server.exe
+$env:LUMEN_SERVER_BIN = (Resolve-Path server/target/debug/lumen-server.exe).Path
+$env:LUMEN_DISCOVERY_PORT = '0'
+dart --packages=server/.dart_tool/package_config.json server/test/desktop_contract.dart
+Remove-Item Env:LUMEN_DISCOVERY_PORT, Env:LUMEN_SERVER_BIN
+```
+
+La prueba del cliente admite como segundo argumento la ruta a un APK de Lumen para verificar la actualización y su SHA-256. Ambas pruebas crean bibliotecas temporales.
 
 ## Cliente
 flutter pub get (en client/) y flutter run. Manifiesto: INTERNET + usesCleartextTraffic="true".
@@ -56,7 +74,7 @@ cd ..\server_app;       flutter pub get
   mantenla pulsada para reproducir, enviarla a otro dispositivo o editar su perfil.
 - Los datos salen de TMDB (carátula, fondo, sinopsis, valoración, reparto, año, géneros, id de IMDb).
   Clave gratis en themoviedb.org → Ajustes → API. Se escribe en la ventana del servidor
-  ("Carátulas y sinopsis (TMDB)") o en consola: `dart run bin/server.dart "D:\Videos" 8080 TU_CLAVE`
+  ("Carátulas y sinopsis (TMDB)") o en consola: `lumen-server.exe "D:\Videos" 8080 TU_CLAVE`
   (o variable de entorno TMDB_KEY). Acepta la clave v3 o el token de lectura v4.
 - Al escanear, el servidor identifica solo cada video por su nombre de archivo ("Dune.2024.1080p.mkv").
   Lo que no acierte se corrige en la ficha → "Editar perfil" → "Buscar en TMDB".

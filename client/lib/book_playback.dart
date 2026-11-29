@@ -21,9 +21,10 @@ class ListeningState {
       this.playing = false,
       this.ended = false,
       this.local = false,
+      this.revision = 0,
       this.error});
   final String track;
-  final int position, duration;
+  final int position, duration, revision;
   final bool active, playing, ended, local;
   final String? error;
   factory ListeningState.from(Map m) => ListeningState(
@@ -34,6 +35,7 @@ class ListeningState {
       playing: m['playing'] == true,
       ended: m['ended'] == true,
       local: m['local'] == true,
+      revision: (m['revision'] as num?)?.toInt() ?? 0,
       error: m['error']);
 }
 
@@ -78,7 +80,8 @@ class BookPlayback {
         ..._position(),
         'active': true,
         'playing': _player!.state.playing,
-        'local': _queue!['local']
+        'local': _queue!['local'],
+        'revision': _queue!['revision']
       });
     }
     return ListeningState.from(await _saved(key));
@@ -95,6 +98,7 @@ class BookPlayback {
       'title': book.title,
       'author': book.author,
       'local': local,
+      'revision': book.revision,
       'index': index,
       'detail': jsonEncode({'key': key, 'book': book.toJson()}),
       'ids': [for (final t in book.tracks) t.id],

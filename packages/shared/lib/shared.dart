@@ -9,8 +9,13 @@ const discoveryRequest = 'MISTREAMING_DISCOVER_V1';
 const kAutoPin = '731904';
 
 class ServerInfo {
-  const ServerInfo(this.name, this.port, this.version,
-      {this.tmdb = false, this.open = false});
+  const ServerInfo(
+    this.name,
+    this.port,
+    this.version, {
+    this.tmdb = false,
+    this.open = false,
+  });
   final String name, version;
   final int port;
 
@@ -20,45 +25,53 @@ class ServerInfo {
   /// true si el servidor deja entrar sin PIN (conexión automática en la red local).
   final bool open;
   factory ServerInfo.fromJson(Map<String, dynamic> j) => ServerInfo(
-      j['name'] as String, j['port'] as int, j['version'] as String,
-      tmdb: (j['tmdb'] as bool?) ?? false,
-      open: (j['open'] as bool?) ?? false);
+    j['name'] as String,
+    j['port'] as int,
+    j['version'] as String,
+    tmdb: (j['tmdb'] as bool?) ?? false,
+    open: (j['open'] as bool?) ?? false,
+  );
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'port': port,
-        'version': version,
-        'tmdb': tmdb,
-        'open': open
-      };
+    'name': name,
+    'port': port,
+    'version': version,
+    'tmdb': tmdb,
+    'open': open,
+  };
 }
 
 List<String> _strings(Object? o) =>
     ((o as List?) ?? const []).map((e) => '$e').toList();
 
 class VideoItem {
-  const VideoItem(this.id, this.title, this.size,
-      {this.durationMs,
-      this.width,
-      this.height,
-      this.vcodec,
-      this.acodec,
-      this.positionMs = 0,
-      this.year,
-      this.rating,
-      this.overview,
-      this.genres = const [],
-      this.posterV = 0,
-      this.backdropV = 0,
-      this.addedMs = 0,
-      this.matched = false,
-      this.showId,
-      this.show,
-      this.season,
-      this.episode,
-      this.epTitle,
-      this.stillV = 0,
-      this.isShow = false,
-      this.watchedMs = 0});
+  const VideoItem(
+    this.id,
+    this.title,
+    this.size, {
+    this.durationMs,
+    this.width,
+    this.height,
+    this.vcodec,
+    this.acodec,
+    this.positionMs = 0,
+    this.year,
+    this.rating,
+    this.overview,
+    this.genres = const [],
+    this.posterV = 0,
+    this.backdropV = 0,
+    this.addedMs = 0,
+    this.matched = false,
+    this.showId,
+    this.show,
+    this.season,
+    this.episode,
+    this.epTitle,
+    this.stillV = 0,
+    this.isShow = false,
+    this.watchedMs = 0,
+    this.tmdbId,
+  });
   final String id, title;
   final int size, positionMs;
   final int? durationMs, width, height;
@@ -92,66 +105,72 @@ class VideoItem {
   /// Última vez (ms desde epoch) que se guardó progreso de este video; 0 = sin dato.
   final int watchedMs;
 
+  /// Id de TMDB de la película (solo películas identificadas; null en capítulos y series).
+  final int? tmdbId;
+
   bool get isEpisode => showId != null;
 
   /// Ej.: "T1 · E2" (o "Especial 3" para la temporada 0).
-  String get episodeLabel => season == 0 ? 'Especial $episode' : 'T$season · E$episode';
+  String get episodeLabel =>
+      season == 0 ? 'Especial $episode' : 'T$season · E$episode';
 
   factory VideoItem.fromJson(Map<String, dynamic> j) => VideoItem(
-        j['id'] as String,
-        j['title'] as String,
-        j['size'] as int,
-        durationMs: j['durationMs'] as int?,
-        width: j['width'] as int?,
-        height: j['height'] as int?,
-        vcodec: j['vcodec'] as String?,
-        acodec: j['acodec'] as String?,
-        positionMs: (j['positionMs'] as int?) ?? 0,
-        year: j['year'] as int?,
-        rating: (j['rating'] as num?)?.toDouble(),
-        overview: j['overview'] as String?,
-        genres: _strings(j['genres']),
-        posterV: (j['posterV'] as int?) ?? 0,
-        backdropV: (j['backdropV'] as int?) ?? 0,
-        addedMs: (j['addedMs'] as int?) ?? 0,
-        matched: (j['matched'] as bool?) ?? false,
-        showId: j['showId'] as String?,
-        show: j['show'] as String?,
-        season: j['season'] as int?,
-        episode: j['episode'] as int?,
-        epTitle: j['epTitle'] as String?,
-        stillV: (j['stillV'] as int?) ?? 0,
-        isShow: (j['isShow'] as bool?) ?? false,
-        watchedMs: (j['watchedMs'] as int?) ?? 0,
-      );
+    j['id'] as String,
+    j['title'] as String,
+    j['size'] as int,
+    durationMs: j['durationMs'] as int?,
+    width: j['width'] as int?,
+    height: j['height'] as int?,
+    vcodec: j['vcodec'] as String?,
+    acodec: j['acodec'] as String?,
+    positionMs: (j['positionMs'] as int?) ?? 0,
+    year: j['year'] as int?,
+    rating: (j['rating'] as num?)?.toDouble(),
+    overview: j['overview'] as String?,
+    genres: _strings(j['genres']),
+    posterV: (j['posterV'] as int?) ?? 0,
+    backdropV: (j['backdropV'] as int?) ?? 0,
+    addedMs: (j['addedMs'] as int?) ?? 0,
+    matched: (j['matched'] as bool?) ?? false,
+    showId: j['showId'] as String?,
+    show: j['show'] as String?,
+    season: j['season'] as int?,
+    episode: j['episode'] as int?,
+    epTitle: j['epTitle'] as String?,
+    stillV: (j['stillV'] as int?) ?? 0,
+    isShow: (j['isShow'] as bool?) ?? false,
+    watchedMs: (j['watchedMs'] as int?) ?? 0,
+    tmdbId: j['tmdbId'] as int?,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'size': size,
-        'durationMs': durationMs,
-        'width': width,
-        'height': height,
-        'vcodec': vcodec,
-        'acodec': acodec,
-        'positionMs': positionMs,
-        'year': year,
-        'rating': rating,
-        'overview': overview,
-        'genres': genres,
-        'posterV': posterV,
-        'backdropV': backdropV,
-        'addedMs': addedMs,
-        'matched': matched,
-        'showId': showId,
-        'show': show,
-        'season': season,
-        'episode': episode,
-        'epTitle': epTitle,
-        'stillV': stillV,
-        'isShow': isShow,
-        'watchedMs': watchedMs,
-      };
+    'id': id,
+    'title': title,
+    'size': size,
+    'durationMs': durationMs,
+    'width': width,
+    'height': height,
+    'vcodec': vcodec,
+    'acodec': acodec,
+    'positionMs': positionMs,
+    'year': year,
+    'rating': rating,
+    'overview': overview,
+    'genres': genres,
+    'posterV': posterV,
+    'backdropV': backdropV,
+    'addedMs': addedMs,
+    'matched': matched,
+    'showId': showId,
+    'show': show,
+    'season': season,
+    'episode': episode,
+    'epTitle': epTitle,
+    'stillV': stillV,
+    'isShow': isShow,
+    'watchedMs': watchedMs,
+    'tmdbId': tmdbId,
+  };
 
   String get sizeLabel => size >= 1073741824
       ? '${(size / 1073741824).toStringAsFixed(1)} GB'
@@ -165,14 +184,15 @@ class VideoItem {
 
   /// Ej.: "1h 32m · 1080p · hevc · 2.1 GB"
   String get infoLabel => [
-        if (durationMs != null) durationLabel,
-        if (height != null) '${height}p',
-        if (vcodec != null) vcodec!,
-        sizeLabel,
-      ].join(' · ');
+    if (durationMs != null) durationLabel,
+    if (height != null) '${height}p',
+    if (vcodec != null) vcodec!,
+    sizeLabel,
+  ].join(' · ');
 
   /// Fracción vista (0-1), o null si no hay progreso.
-  double? get progress => (durationMs != null && durationMs! > 0 && positionMs > 0)
+  double? get progress =>
+      (durationMs != null && durationMs! > 0 && positionMs > 0)
       ? (positionMs / durationMs!).clamp(0.0, 1.0).toDouble()
       : null;
 }
@@ -181,10 +201,12 @@ class VideoItem {
 /// "Premio Óscar al mejor director" → "Mejor director"; "Academy Award for Best Director" → "Best Director".
 String cleanOscarCategory(String raw) {
   var s = raw.trim().replaceFirst(
-      RegExp(
-          r'^(premio\s+(?:óscar|oscar|de la academia)|academy award)\s+(?:a la|a los|a las|al|a|para el|para la|for)\s+(?:the\s+)?',
-          caseSensitive: false),
-      '');
+    RegExp(
+      r'^(premio\s+(?:óscar|oscar|de la academia)|academy award)\s+(?:a la|a los|a las|al|a|para el|para la|for)\s+(?:the\s+)?',
+      caseSensitive: false,
+    ),
+    '',
+  );
   if (s.isEmpty) s = raw.trim();
   return s[0].toUpperCase() + s.substring(1);
 }
@@ -215,12 +237,15 @@ class OscarInfo {
     if (j is! Map) return const OscarInfo();
     final cats = _strings(j['categories']);
     return OscarInfo(
-        categories: cats,
-        bestPicture: (j['bestPicture'] as bool?) ?? cats.any(isBestPictureLabel));
+      categories: cats,
+      bestPicture: (j['bestPicture'] as bool?) ?? cats.any(isBestPictureLabel),
+    );
   }
 
-  Map<String, dynamic> toJson() =>
-      {'categories': categories, 'bestPicture': bestPicture};
+  Map<String, dynamic> toJson() => {
+    'categories': categories,
+    'bestPicture': bestPicture,
+  };
 }
 
 /// Perfil completo de una película o serie (lo que se edita en el cliente).
@@ -246,7 +271,13 @@ class Profile {
     this.certification,
     this.certCountry,
   });
-  final String? title, originalTitle, overview, tagline, imdbId, mediaType, trailerKey;
+  final String? title,
+      originalTitle,
+      overview,
+      tagline,
+      imdbId,
+      mediaType,
+      trailerKey;
 
   /// Clasificación de edades ("B15", "PG-13", "TV-MA"...) y país de donde viene.
   final String? certification, certCountry;
@@ -261,97 +292,129 @@ class Profile {
   bool get matched => tmdbId != null;
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
-        title: j['title'] as String?,
-        originalTitle: j['originalTitle'] as String?,
-        year: j['year'] as int?,
-        overview: j['overview'] as String?,
-        tagline: j['tagline'] as String?,
-        rating: (j['rating'] as num?)?.toDouble(),
-        runtime: j['runtime'] as int?,
-        genres: _strings(j['genres']),
-        cast: _strings(j['cast']),
-        directors: _strings(j['directors']),
-        tmdbId: j['tmdbId'] as int?,
-        imdbId: j['imdbId'] as String?,
-        mediaType: j['mediaType'] as String?,
-        trailerKey: j['trailerKey'] as String?,
-        posterV: (j['posterV'] as int?) ?? 0,
-        backdropV: (j['backdropV'] as int?) ?? 0,
-        oscars: OscarInfo.fromJson(j['oscars']),
-        certification: j['certification'] as String?,
-        certCountry: j['certCountry'] as String?,
-      );
+    title: j['title'] as String?,
+    originalTitle: j['originalTitle'] as String?,
+    year: j['year'] as int?,
+    overview: j['overview'] as String?,
+    tagline: j['tagline'] as String?,
+    rating: (j['rating'] as num?)?.toDouble(),
+    runtime: j['runtime'] as int?,
+    genres: _strings(j['genres']),
+    cast: _strings(j['cast']),
+    directors: _strings(j['directors']),
+    tmdbId: j['tmdbId'] as int?,
+    imdbId: j['imdbId'] as String?,
+    mediaType: j['mediaType'] as String?,
+    trailerKey: j['trailerKey'] as String?,
+    posterV: (j['posterV'] as int?) ?? 0,
+    backdropV: (j['backdropV'] as int?) ?? 0,
+    oscars: OscarInfo.fromJson(j['oscars']),
+    certification: j['certification'] as String?,
+    certCountry: j['certCountry'] as String?,
+  );
 }
 
 /// Resultado de una búsqueda en TMDB.
 class TmdbCandidate {
-  const TmdbCandidate(this.id, this.type, this.title,
-      {this.year, this.overview, this.rating, this.posterUrl});
+  const TmdbCandidate(
+    this.id,
+    this.type,
+    this.title, {
+    this.year,
+    this.overview,
+    this.rating,
+    this.posterUrl,
+  });
   final int id;
   final String type, title; // type: 'movie' | 'tv'
   final int? year;
   final String? overview, posterUrl;
   final double? rating;
   factory TmdbCandidate.fromJson(Map<String, dynamic> j) => TmdbCandidate(
-        j['id'] as int,
-        j['type'] as String,
-        (j['title'] as String?) ?? '',
-        year: j['year'] as int?,
-        overview: j['overview'] as String?,
-        rating: (j['rating'] as num?)?.toDouble(),
-        posterUrl: j['posterUrl'] as String?,
-      );
+    j['id'] as int,
+    j['type'] as String,
+    (j['title'] as String?) ?? '',
+    year: j['year'] as int?,
+    overview: j['overview'] as String?,
+    rating: (j['rating'] as num?)?.toDouble(),
+    posterUrl: j['posterUrl'] as String?,
+  );
 }
 
 /// Pista de audio o subtítulos. En subtítulos, [external] indica un archivo junto
 /// al video y [text] si se puede extraer como texto (false en PGS/VobSub).
 class TrackInfo {
-  const TrackInfo(this.id, this.label, {this.external = false, this.text = true});
+  const TrackInfo(
+    this.id,
+    this.label, {
+    this.external = false,
+    this.text = true,
+  });
   final String id, label;
   final bool external, text;
   factory TrackInfo.fromJson(Map<String, dynamic> j) => TrackInfo(
-      j['id'] as String, j['label'] as String,
-      external: (j['external'] as bool?) ?? false, text: (j['text'] as bool?) ?? true);
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'label': label, 'external': external, 'text': text};
+    j['id'] as String,
+    j['label'] as String,
+    external: (j['external'] as bool?) ?? false,
+    text: (j['text'] as bool?) ?? true,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    'external': external,
+    'text': text,
+  };
 }
 
 class VideoDetail {
-  const VideoDetail(this.item, this.audio, this.subtitles,
-      [this.profile = const Profile()]);
+  const VideoDetail(
+    this.item,
+    this.audio,
+    this.subtitles, [
+    this.profile = const Profile(),
+  ]);
   final VideoItem item;
   final List<TrackInfo> audio, subtitles;
   final Profile profile;
   factory VideoDetail.fromJson(Map<String, dynamic> j) => VideoDetail(
-        VideoItem.fromJson(j['item'] as Map<String, dynamic>),
-        [for (final t in j['audio'] as List) TrackInfo.fromJson(t as Map<String, dynamic>)],
-        [for (final t in j['subtitles'] as List) TrackInfo.fromJson(t as Map<String, dynamic>)],
-        j['profile'] is Map
-            ? Profile.fromJson((j['profile'] as Map).cast<String, dynamic>())
-            : const Profile(),
-      );
+    VideoItem.fromJson(j['item'] as Map<String, dynamic>),
+    [
+      for (final t in j['audio'] as List)
+        TrackInfo.fromJson(t as Map<String, dynamic>),
+    ],
+    [
+      for (final t in j['subtitles'] as List)
+        TrackInfo.fromJson(t as Map<String, dynamic>),
+    ],
+    j['profile'] is Map
+        ? Profile.fromJson((j['profile'] as Map).cast<String, dynamic>())
+        : const Profile(),
+  );
 }
 
 /// Una serie completa (agrupa todos sus capítulos).
 class ShowItem {
-  const ShowItem(this.id, this.name,
-      {this.episodes = 0,
-      this.seasons = 0,
-      this.year,
-      this.rating,
-      this.overview,
-      this.genres = const [],
-      this.posterV = 0,
-      this.backdropV = 0,
-      this.addedMs = 0,
-      this.matched = false,
-      this.nextId,
-      this.inProgress = false,
-      this.watchedMs = 0,
-      this.nextPositionMs = 0,
-      this.nextDurationMs,
-      this.nextSeason,
-      this.nextEpisode});
+  const ShowItem(
+    this.id,
+    this.name, {
+    this.episodes = 0,
+    this.seasons = 0,
+    this.year,
+    this.rating,
+    this.overview,
+    this.genres = const [],
+    this.posterV = 0,
+    this.backdropV = 0,
+    this.addedMs = 0,
+    this.matched = false,
+    this.nextId,
+    this.inProgress = false,
+    this.watchedMs = 0,
+    this.nextPositionMs = 0,
+    this.nextDurationMs,
+    this.nextSeason,
+    this.nextEpisode,
+  });
   final String id, name;
   final int episodes, seasons, posterV, backdropV, addedMs;
   final int? year;
@@ -375,81 +438,89 @@ class ShowItem {
   final int? nextDurationMs, nextSeason, nextEpisode;
 
   factory ShowItem.fromJson(Map<String, dynamic> j) => ShowItem(
-        j['id'] as String,
-        j['name'] as String,
-        episodes: (j['episodes'] as int?) ?? 0,
-        seasons: (j['seasons'] as int?) ?? 0,
-        year: j['year'] as int?,
-        rating: (j['rating'] as num?)?.toDouble(),
-        overview: j['overview'] as String?,
-        genres: _strings(j['genres']),
-        posterV: (j['posterV'] as int?) ?? 0,
-        backdropV: (j['backdropV'] as int?) ?? 0,
-        addedMs: (j['addedMs'] as int?) ?? 0,
-        matched: (j['matched'] as bool?) ?? false,
-        nextId: j['nextId'] as String?,
-        inProgress: (j['inProgress'] as bool?) ?? false,
-        watchedMs: (j['watchedMs'] as int?) ?? 0,
-        nextPositionMs: (j['nextPositionMs'] as int?) ?? 0,
-        nextDurationMs: j['nextDurationMs'] as int?,
-        nextSeason: j['nextSeason'] as int?,
-        nextEpisode: j['nextEpisode'] as int?,
-      );
+    j['id'] as String,
+    j['name'] as String,
+    episodes: (j['episodes'] as int?) ?? 0,
+    seasons: (j['seasons'] as int?) ?? 0,
+    year: j['year'] as int?,
+    rating: (j['rating'] as num?)?.toDouble(),
+    overview: j['overview'] as String?,
+    genres: _strings(j['genres']),
+    posterV: (j['posterV'] as int?) ?? 0,
+    backdropV: (j['backdropV'] as int?) ?? 0,
+    addedMs: (j['addedMs'] as int?) ?? 0,
+    matched: (j['matched'] as bool?) ?? false,
+    nextId: j['nextId'] as String?,
+    inProgress: (j['inProgress'] as bool?) ?? false,
+    watchedMs: (j['watchedMs'] as int?) ?? 0,
+    nextPositionMs: (j['nextPositionMs'] as int?) ?? 0,
+    nextDurationMs: j['nextDurationMs'] as int?,
+    nextSeason: j['nextSeason'] as int?,
+    nextEpisode: j['nextEpisode'] as int?,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'episodes': episodes,
-        'seasons': seasons,
-        'year': year,
-        'rating': rating,
-        'overview': overview,
-        'genres': genres,
-        'posterV': posterV,
-        'backdropV': backdropV,
-        'addedMs': addedMs,
-        'matched': matched,
-        'nextId': nextId,
-        'inProgress': inProgress,
-        'watchedMs': watchedMs,
-        'nextPositionMs': nextPositionMs,
-        'nextDurationMs': nextDurationMs,
-        'nextSeason': nextSeason,
-        'nextEpisode': nextEpisode,
-      };
+    'id': id,
+    'name': name,
+    'episodes': episodes,
+    'seasons': seasons,
+    'year': year,
+    'rating': rating,
+    'overview': overview,
+    'genres': genres,
+    'posterV': posterV,
+    'backdropV': backdropV,
+    'addedMs': addedMs,
+    'matched': matched,
+    'nextId': nextId,
+    'inProgress': inProgress,
+    'watchedMs': watchedMs,
+    'nextPositionMs': nextPositionMs,
+    'nextDurationMs': nextDurationMs,
+    'nextSeason': nextSeason,
+    'nextEpisode': nextEpisode,
+  };
 
   /// La serie como "carátula" para las filas y rejillas de la biblioteca.
-  VideoItem toCard() => VideoItem(id, name, 0,
-      year: year,
-      rating: rating,
-      overview: overview,
-      genres: genres,
-      posterV: posterV,
-      backdropV: backdropV,
-      addedMs: addedMs,
-      watchedMs: watchedMs,
-      matched: matched,
-      show: name,
-      isShow: true);
+  VideoItem toCard() => VideoItem(
+    id,
+    name,
+    0,
+    year: year,
+    rating: rating,
+    overview: overview,
+    genres: genres,
+    posterV: posterV,
+    backdropV: backdropV,
+    addedMs: addedMs,
+    watchedMs: watchedMs,
+    matched: matched,
+    show: name,
+    isShow: true,
+  );
 
   /// La serie para "Continuar viendo": igual que [toCard] pero con el capítulo que toca
   /// (temporada/episodio) y su progreso, para la etiqueta "T1 · E3" y la barra.
-  VideoItem toContinueCard() => VideoItem(id, name, 0,
-      durationMs: nextDurationMs,
-      positionMs: nextPositionMs,
-      year: year,
-      rating: rating,
-      overview: overview,
-      genres: genres,
-      posterV: posterV,
-      backdropV: backdropV,
-      addedMs: addedMs,
-      watchedMs: watchedMs,
-      matched: matched,
-      show: name,
-      season: nextSeason,
-      episode: nextEpisode,
-      isShow: true);
+  VideoItem toContinueCard() => VideoItem(
+    id,
+    name,
+    0,
+    durationMs: nextDurationMs,
+    positionMs: nextPositionMs,
+    year: year,
+    rating: rating,
+    overview: overview,
+    genres: genres,
+    posterV: posterV,
+    backdropV: backdropV,
+    addedMs: addedMs,
+    watchedMs: watchedMs,
+    matched: matched,
+    show: name,
+    season: nextSeason,
+    episode: nextEpisode,
+    isShow: true,
+  );
 }
 
 /// Ficha de una serie con todos sus capítulos ordenados (temporada, capítulo).
@@ -459,15 +530,15 @@ class ShowDetail {
   final List<VideoItem> episodes;
   final Profile profile;
   factory ShowDetail.fromJson(Map<String, dynamic> j) => ShowDetail(
-        ShowItem.fromJson(j['show'] as Map<String, dynamic>),
-        [
-          for (final e in j['episodes'] as List)
-            VideoItem.fromJson((e as Map).cast<String, dynamic>())
-        ],
-        j['profile'] is Map
-            ? Profile.fromJson((j['profile'] as Map).cast<String, dynamic>())
-            : const Profile(),
-      );
+    ShowItem.fromJson(j['show'] as Map<String, dynamic>),
+    [
+      for (final e in j['episodes'] as List)
+        VideoItem.fromJson((e as Map).cast<String, dynamic>()),
+    ],
+    j['profile'] is Map
+        ? Profile.fromJson((j['profile'] as Map).cast<String, dynamic>())
+        : const Profile(),
+  );
 }
 
 // ===========================================================================
@@ -476,8 +547,16 @@ class ShowDetail {
 
 /// Un capítulo nuevo dentro de una novedad.
 class NewsEpisode {
-  const NewsEpisode(this.id, this.season, this.episode, this.addedMs,
-      {this.title, this.stillV = 0, this.durationMs, this.watched = false});
+  const NewsEpisode(
+    this.id,
+    this.season,
+    this.episode,
+    this.addedMs, {
+    this.title,
+    this.stillV = 0,
+    this.durationMs,
+    this.watched = false,
+  });
   final String id;
   final int season, episode, addedMs, stillV;
 
@@ -489,38 +568,43 @@ class NewsEpisode {
   final bool watched;
 
   /// Ej.: "T1 · E2" (o "Especial 3" para la temporada 0).
-  String get label => season == 0 ? 'Especial $episode' : 'T$season · E$episode';
+  String get label =>
+      season == 0 ? 'Especial $episode' : 'T$season · E$episode';
 
   factory NewsEpisode.fromJson(Map<String, dynamic> j) => NewsEpisode(
-        j['id'] as String,
-        (j['season'] as int?) ?? 1,
-        (j['episode'] as int?) ?? 0,
-        (j['addedMs'] as int?) ?? 0,
-        title: j['title'] as String?,
-        stillV: (j['stillV'] as int?) ?? 0,
-        durationMs: j['durationMs'] as int?,
-        watched: (j['watched'] as bool?) ?? false,
-      );
+    j['id'] as String,
+    (j['season'] as int?) ?? 1,
+    (j['episode'] as int?) ?? 0,
+    (j['addedMs'] as int?) ?? 0,
+    title: j['title'] as String?,
+    stillV: (j['stillV'] as int?) ?? 0,
+    durationMs: j['durationMs'] as int?,
+    watched: (j['watched'] as bool?) ?? false,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'season': season,
-        'episode': episode,
-        'addedMs': addedMs,
-        'title': title,
-        'stillV': stillV,
-        'durationMs': durationMs,
-        'watched': watched,
-      };
+    'id': id,
+    'season': season,
+    'episode': episode,
+    'addedMs': addedMs,
+    'title': title,
+    'stillV': stillV,
+    'durationMs': durationMs,
+    'watched': watched,
+  };
 }
 
 /// Una serie con capítulos nuevos (una sola entrada por serie, como en Netflix).
 class NewsItem {
-  const NewsItem(this.showId, this.show, this.episodes,
-      {this.posterV = 0,
-      this.backdropV = 0,
-      this.latestMs = 0,
-      this.unread = false});
+  const NewsItem(
+    this.showId,
+    this.show,
+    this.episodes, {
+    this.posterV = 0,
+    this.backdropV = 0,
+    this.latestMs = 0,
+    this.unread = false,
+  });
   final String showId, show;
 
   /// Capítulos nuevos, ordenados por temporada y número.
@@ -535,39 +619,46 @@ class NewsItem {
 
   /// Capítulos nuevos que este perfil todavía no ha visto.
   List<NewsEpisode> get pending => [
-        for (final e in episodes)
-          if (!e.watched) e
-      ];
+    for (final e in episodes)
+      if (!e.watched) e,
+  ];
 
   /// Primer capítulo nuevo sin ver (el que se reproduce desde la novedad).
   NewsEpisode? get firstPending => pending.isEmpty ? null : pending.first;
 
   /// La serie como "carátula" (para pedir su imagen con la misma URL que en la biblioteca).
-  VideoItem toCard() => VideoItem(showId, show, 0,
-      posterV: posterV, backdropV: backdropV, show: show, isShow: true);
+  VideoItem toCard() => VideoItem(
+    showId,
+    show,
+    0,
+    posterV: posterV,
+    backdropV: backdropV,
+    show: show,
+    isShow: true,
+  );
 
   factory NewsItem.fromJson(Map<String, dynamic> j) => NewsItem(
-        j['showId'] as String,
-        (j['show'] as String?) ?? '',
-        [
-          for (final e in (j['episodes'] as List? ?? const []))
-            NewsEpisode.fromJson((e as Map).cast<String, dynamic>())
-        ],
-        posterV: (j['posterV'] as int?) ?? 0,
-        backdropV: (j['backdropV'] as int?) ?? 0,
-        latestMs: (j['latestMs'] as int?) ?? 0,
-        unread: (j['unread'] as bool?) ?? false,
-      );
+    j['showId'] as String,
+    (j['show'] as String?) ?? '',
+    [
+      for (final e in (j['episodes'] as List? ?? const []))
+        NewsEpisode.fromJson((e as Map).cast<String, dynamic>()),
+    ],
+    posterV: (j['posterV'] as int?) ?? 0,
+    backdropV: (j['backdropV'] as int?) ?? 0,
+    latestMs: (j['latestMs'] as int?) ?? 0,
+    unread: (j['unread'] as bool?) ?? false,
+  );
 
   Map<String, dynamic> toJson() => {
-        'showId': showId,
-        'show': show,
-        'episodes': [for (final e in episodes) e.toJson()],
-        'posterV': posterV,
-        'backdropV': backdropV,
-        'latestMs': latestMs,
-        'unread': unread,
-      };
+    'showId': showId,
+    'show': show,
+    'episodes': [for (final e in episodes) e.toJson()],
+    'posterV': posterV,
+    'backdropV': backdropV,
+    'latestMs': latestMs,
+    'unread': unread,
+  };
 }
 
 /// Respuesta de `GET /api/news`: novedades del perfil activo (las más recientes primero).
@@ -580,19 +671,19 @@ class NewsData {
 
   /// Ids de los capítulos nuevos de una serie (para marcarlos como NUEVO en su ficha).
   Set<String> newEpisodeIds(String showId) => {
-        for (final i in items)
-          if (i.showId == showId)
-            for (final e in i.episodes)
-              if (!e.watched) e.id
-      };
+    for (final i in items)
+      if (i.showId == showId)
+        for (final e in i.episodes)
+          if (!e.watched) e.id,
+  };
 
   factory NewsData.fromJson(Map<String, dynamic> j) => NewsData(
-        items: [
-          for (final e in (j['items'] as List? ?? const []))
-            NewsItem.fromJson((e as Map).cast<String, dynamic>())
-        ],
-        unread: (j['unread'] as int?) ?? 0,
-      );
+    items: [
+      for (final e in (j['items'] as List? ?? const []))
+        NewsItem.fromJson((e as Map).cast<String, dynamic>()),
+    ],
+    unread: (j['unread'] as int?) ?? 0,
+  );
 }
 
 // ===========================================================================
@@ -601,17 +692,20 @@ class NewsData {
 
 /// Película o serie de TMDB tal como se muestra en "Peticiones".
 class TmdbMovie {
-  const TmdbMovie(this.id, this.title,
-      {this.type = 'movie',
-      this.year,
-      this.overview,
-      this.rating,
-      this.posterUrl,
-      this.requested = false,
-      this.inLibrary = false,
-      this.requestedBy = const [],
-      this.byNames = const [],
-      this.createdMs});
+  const TmdbMovie(
+    this.id,
+    this.title, {
+    this.type = 'movie',
+    this.year,
+    this.overview,
+    this.rating,
+    this.posterUrl,
+    this.requested = false,
+    this.inLibrary = false,
+    this.requestedBy = const [],
+    this.byNames = const [],
+    this.createdMs,
+  });
   final int id;
   final String title;
 
@@ -641,58 +735,64 @@ class TmdbMovie {
       byNames.length == requestedBy.length ? byNames : requestedBy;
 
   factory TmdbMovie.fromJson(Map<String, dynamic> j) => TmdbMovie(
-        j['id'] as int,
-        (j['title'] as String?) ?? '',
-        type: j['type'] == 'tv' ? 'tv' : 'movie',
-        year: j['year'] as int?,
-        overview: j['overview'] as String?,
-        rating: (j['rating'] as num?)?.toDouble(),
-        posterUrl: j['posterUrl'] as String?,
-        requested: (j['requested'] as bool?) ?? false,
-        inLibrary: (j['inLibrary'] as bool?) ?? false,
-        requestedBy: _strings(j['by']),
-        byNames: _strings(j['byNames']),
-        createdMs: j['createdMs'] as int?,
-      );
+    j['id'] as int,
+    (j['title'] as String?) ?? '',
+    type: j['type'] == 'tv' ? 'tv' : 'movie',
+    year: j['year'] as int?,
+    overview: j['overview'] as String?,
+    rating: (j['rating'] as num?)?.toDouble(),
+    posterUrl: j['posterUrl'] as String?,
+    requested: (j['requested'] as bool?) ?? false,
+    inLibrary: (j['inLibrary'] as bool?) ?? false,
+    requestedBy: _strings(j['by']),
+    byNames: _strings(j['byNames']),
+    createdMs: j['createdMs'] as int?,
+  );
 
-  TmdbMovie withInLibrary(bool v) => TmdbMovie(id, title,
-      type: type,
-      year: year,
-      overview: overview,
-      rating: rating,
-      posterUrl: posterUrl,
-      requested: requested,
-      inLibrary: v,
-      requestedBy: requestedBy,
-      byNames: byNames,
-      createdMs: createdMs);
+  TmdbMovie withInLibrary(bool v) => TmdbMovie(
+    id,
+    title,
+    type: type,
+    year: year,
+    overview: overview,
+    rating: rating,
+    posterUrl: posterUrl,
+    requested: requested,
+    inLibrary: v,
+    requestedBy: requestedBy,
+    byNames: byNames,
+    createdMs: createdMs,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'type': type,
-        if (year != null) 'year': year,
-        if (overview != null) 'overview': overview,
-        if (rating != null) 'rating': rating,
-        if (posterUrl != null) 'posterUrl': posterUrl,
-        'requested': requested,
-        'inLibrary': inLibrary,
-        'by': requestedBy,
-        'byNames': byNames,
-        if (createdMs != null) 'createdMs': createdMs,
-      };
+    'id': id,
+    'title': title,
+    'type': type,
+    if (year != null) 'year': year,
+    if (overview != null) 'overview': overview,
+    if (rating != null) 'rating': rating,
+    if (posterUrl != null) 'posterUrl': posterUrl,
+    'requested': requested,
+    'inLibrary': inLibrary,
+    'by': requestedBy,
+    'byNames': byNames,
+    if (createdMs != null) 'createdMs': createdMs,
+  };
 
   TmdbMovie withRequest(bool requested, List<String> by, [int? createdMs]) =>
-      TmdbMovie(id, title,
-          type: type,
-          year: year,
-          overview: overview,
-          rating: rating,
-          posterUrl: posterUrl,
-          requested: requested,
-          inLibrary: inLibrary,
-          requestedBy: by,
-          createdMs: createdMs ?? this.createdMs);
+      TmdbMovie(
+        id,
+        title,
+        type: type,
+        year: year,
+        overview: overview,
+        rating: rating,
+        posterUrl: posterUrl,
+        requested: requested,
+        inLibrary: inLibrary,
+        requestedBy: by,
+        createdMs: createdMs ?? this.createdMs,
+      );
 }
 
 /// Una página de resultados de `discover` o de búsqueda (20 títulos por página).
@@ -701,14 +801,14 @@ class DiscoverPage {
   final List<TmdbMovie> items;
   final int page, totalPages, totalResults;
   factory DiscoverPage.fromJson(Map<String, dynamic> j) => DiscoverPage(
-        [
-          for (final e in (j['items'] as List? ?? const []))
-            TmdbMovie.fromJson((e as Map).cast<String, dynamic>())
-        ],
-        (j['page'] as int?) ?? 1,
-        (j['totalPages'] as int?) ?? 0,
-        (j['totalResults'] as int?) ?? 0,
-      );
+    [
+      for (final e in (j['items'] as List? ?? const []))
+        TmdbMovie.fromJson((e as Map).cast<String, dynamic>()),
+    ],
+    (j['page'] as int?) ?? 1,
+    (j['totalPages'] as int?) ?? 0,
+    (j['totalResults'] as int?) ?? 0,
+  );
 }
 
 class TmdbGenre {
@@ -749,22 +849,24 @@ const exploreSorts = ['popularity', 'rating', 'votes', 'date', 'date_asc'];
 
 /// Las listas que salen de un endpoint fijo de TMDB (tendencia, en cines...) o de una
 /// búsqueda por título no admiten los filtros de [ExploreFilters].
-bool listAcceptsFilters(String list, String type) => !(list == 'trending' ||
-    list == 'now' ||
-    list == 'search' ||
-    (list == 'upcoming' && type == 'movie'));
+bool listAcceptsFilters(String list, String type) =>
+    !(list == 'trending' ||
+        list == 'now' ||
+        list == 'search' ||
+        (list == 'upcoming' && type == 'movie'));
 
 /// Filtros de Explorar. Todos son opcionales y se combinan entre sí.
 class ExploreFilters {
-  const ExploreFilters(
-      {this.genre,
-      this.year,
-      this.yearFrom,
-      this.yearTo,
-      this.minRating,
-      this.sort,
-      this.language,
-      this.status});
+  const ExploreFilters({
+    this.genre,
+    this.year,
+    this.yearFrom,
+    this.yearTo,
+    this.minRating,
+    this.sort,
+    this.language,
+    this.status,
+  });
 
   /// Id de género de TMDB.
   final int? genre;
@@ -804,46 +906,46 @@ class ExploreFilters {
       (status != null ? 1 : 0);
 
   /// Los mismos filtros sin los indicados.
-  ExploreFilters without(
-          {bool genre = false,
-          bool years = false,
-          bool rating = false,
-          bool sort = false,
-          bool language = false,
-          bool status = false}) =>
-      ExploreFilters(
-        genre: genre ? null : this.genre,
-        year: years ? null : year,
-        yearFrom: years ? null : yearFrom,
-        yearTo: years ? null : yearTo,
-        minRating: rating ? null : minRating,
-        sort: sort ? null : this.sort,
-        language: language ? null : this.language,
-        status: status ? null : this.status,
-      );
+  ExploreFilters without({
+    bool genre = false,
+    bool years = false,
+    bool rating = false,
+    bool sort = false,
+    bool language = false,
+    bool status = false,
+  }) => ExploreFilters(
+    genre: genre ? null : this.genre,
+    year: years ? null : year,
+    yearFrom: years ? null : yearFrom,
+    yearTo: years ? null : yearTo,
+    minRating: rating ? null : minRating,
+    sort: sort ? null : this.sort,
+    language: language ? null : this.language,
+    status: status ? null : this.status,
+  );
 
   /// Los mismos filtros con otro año o rango de años (sin argumentos: cualquier año).
   ExploreFilters withYears({int? year, int? from, int? to}) => ExploreFilters(
-        genre: genre,
-        year: year,
-        yearFrom: from,
-        yearTo: to,
-        minRating: minRating,
-        sort: sort,
-        language: language,
-        status: status,
-      );
+    genre: genre,
+    year: year,
+    yearFrom: from,
+    yearTo: to,
+    minRating: minRating,
+    sort: sort,
+    language: language,
+    status: status,
+  );
 
   Map<String, String> toQuery() => {
-        if (genre != null) 'genre': '$genre',
-        if (year != null) 'year': '$year',
-        if (yearFrom != null) 'yearFrom': '$yearFrom',
-        if (yearTo != null) 'yearTo': '$yearTo',
-        if (minRating != null) 'minRating': '$minRating',
-        if (sort != null) 'sort': sort!,
-        if (language != null) 'lang': language!,
-        if (status != null) 'status': status!,
-      };
+    if (genre != null) 'genre': '$genre',
+    if (year != null) 'year': '$year',
+    if (yearFrom != null) 'yearFrom': '$yearFrom',
+    if (yearTo != null) 'yearTo': '$yearTo',
+    if (minRating != null) 'minRating': '$minRating',
+    if (sort != null) 'sort': sort!,
+    if (language != null) 'lang': language!,
+    if (status != null) 'status': status!,
+  };
 
   factory ExploreFilters.fromQuery(Map<String, String> q) {
     String? t(String k) {
@@ -887,7 +989,8 @@ TmdbQuery? buildDiscoverQuery({
   if (type != 'movie' && type != 'tv') {
     throw ArgumentError('Tipo inválido: $type');
   }
-  if (!exploreLists.contains(list)) throw ArgumentError('Lista inválida: $list');
+  if (!exploreLists.contains(list))
+    throw ArgumentError('Lista inválida: $list');
   final tv = type == 'tv';
   final now = today ?? DateTime.now();
   final p = <String, String>{'page': '${page.clamp(1, 500)}'};
@@ -970,7 +1073,8 @@ TmdbQuery? buildDiscoverQuery({
   if (votes > 0) p['vote_count.gte'] = '$votes';
 
   final lang = (f.language ?? '').trim().toLowerCase();
-  if (RegExp(r'^[a-z]{2,3}$').hasMatch(lang)) p['with_original_language'] = lang;
+  if (RegExp(r'^[a-z]{2,3}$').hasMatch(lang))
+    p['with_original_language'] = lang;
 
   if (tv) {
     final st = switch (f.status) {
@@ -986,16 +1090,17 @@ TmdbQuery? buildDiscoverQuery({
 
 /// Ficha ampliada de TMDB: estado de la serie (en emisión / finalizada), temporadas...
 class TmdbInfo {
-  const TmdbInfo(
-      {this.status,
-      this.seasons,
-      this.episodes,
-      this.runtime,
-      this.nextAir,
-      this.lastAir,
-      this.released,
-      this.tagline,
-      this.genres = const []});
+  const TmdbInfo({
+    this.status,
+    this.seasons,
+    this.episodes,
+    this.runtime,
+    this.nextAir,
+    this.lastAir,
+    this.released,
+    this.tagline,
+    this.genres = const [],
+  });
 
   /// Estado tal como lo da TMDB ("Returning Series", "Ended", "Released"...).
   final String? status, nextAir, lastAir, released, tagline;
@@ -1003,28 +1108,28 @@ class TmdbInfo {
   final List<String> genres;
 
   factory TmdbInfo.fromJson(Map<String, dynamic> j) => TmdbInfo(
-        status: j['status'] as String?,
-        seasons: j['seasons'] as int?,
-        episodes: j['episodes'] as int?,
-        runtime: j['runtime'] as int?,
-        nextAir: j['nextAir'] as String?,
-        lastAir: j['lastAir'] as String?,
-        released: j['released'] as String?,
-        tagline: j['tagline'] as String?,
-        genres: _strings(j['genres']),
-      );
+    status: j['status'] as String?,
+    seasons: j['seasons'] as int?,
+    episodes: j['episodes'] as int?,
+    runtime: j['runtime'] as int?,
+    nextAir: j['nextAir'] as String?,
+    lastAir: j['lastAir'] as String?,
+    released: j['released'] as String?,
+    tagline: j['tagline'] as String?,
+    genres: _strings(j['genres']),
+  );
 
   Map<String, dynamic> toJson() => {
-        if (status != null) 'status': status,
-        if (seasons != null) 'seasons': seasons,
-        if (episodes != null) 'episodes': episodes,
-        if (runtime != null) 'runtime': runtime,
-        if (nextAir != null) 'nextAir': nextAir,
-        if (lastAir != null) 'lastAir': lastAir,
-        if (released != null) 'released': released,
-        if (tagline != null) 'tagline': tagline,
-        'genres': genres,
-      };
+    if (status != null) 'status': status,
+    if (seasons != null) 'seasons': seasons,
+    if (episodes != null) 'episodes': episodes,
+    if (runtime != null) 'runtime': runtime,
+    if (nextAir != null) 'nextAir': nextAir,
+    if (lastAir != null) 'lastAir': lastAir,
+    if (released != null) 'released': released,
+    if (tagline != null) 'tagline': tagline,
+    'genres': genres,
+  };
 }
 
 /// Datos de `/movie/{id}` o `/tv/{id}` de TMDB en un [TmdbInfo].
@@ -1055,7 +1160,7 @@ TmdbInfo parseTmdbInfo(Map<String, dynamic> j, String type) {
     tagline: s(j['tagline']),
     genres: [
       for (final g in (j['genres'] as List? ?? const []))
-        if (g is Map && s(g['name']) != null) s(g['name'])!
+        if (g is Map && s(g['name']) != null) s(g['name'])!,
     ],
   );
 }
@@ -1162,19 +1267,27 @@ class AvatarInfo {
   /// carpeta principal.
   final String? pack;
   factory AvatarInfo.fromJson(Map<String, dynamic> j) => AvatarInfo(
-      '${j['id']}', (j['v'] as num?)?.toInt() ?? 0,
-      pack: j['pack'] as String?);
-  Map<String, dynamic> toJson() => {'id': id, 'v': v, if (pack != null) 'pack': pack};
+    '${j['id']}',
+    (j['v'] as num?)?.toInt() ?? 0,
+    pack: j['pack'] as String?,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'v': v,
+    if (pack != null) 'pack': pack,
+  };
 }
 
 /// Perfil de usuario tal como lo ven los clientes. El PIN nunca sale del servidor.
 class UserProfile {
-  const UserProfile(this.username,
-      {this.avatar,
-      this.avatarV = 0,
-      this.hasPin = false,
-      this.createdMs = 0,
-      this.lastSeenMs = 0});
+  const UserProfile(
+    this.username, {
+    this.avatar,
+    this.avatarV = 0,
+    this.hasPin = false,
+    this.createdMs = 0,
+    this.lastSeenMs = 0,
+  });
 
   /// Nombre de usuario tal como se escribió; en minúsculas es el identificador único.
   final String username;
@@ -1192,31 +1305,33 @@ class UserProfile {
       username.isEmpty ? '?' : username.substring(0, 1).toUpperCase();
 
   factory UserProfile.fromJson(Map<String, dynamic> j) => UserProfile(
-        '${j['username']}',
-        avatar: j['avatar'] as String?,
-        avatarV: (j['avatarV'] as num?)?.toInt() ?? 0,
-        hasPin: (j['hasPin'] as bool?) ?? false,
-        createdMs: (j['createdMs'] as num?)?.toInt() ?? 0,
-        lastSeenMs: (j['lastSeenMs'] as num?)?.toInt() ?? 0,
-      );
+    '${j['username']}',
+    avatar: j['avatar'] as String?,
+    avatarV: (j['avatarV'] as num?)?.toInt() ?? 0,
+    hasPin: (j['hasPin'] as bool?) ?? false,
+    createdMs: (j['createdMs'] as num?)?.toInt() ?? 0,
+    lastSeenMs: (j['lastSeenMs'] as num?)?.toInt() ?? 0,
+  );
 
   Map<String, dynamic> toJson() => {
-        'username': username,
-        'avatar': avatar,
-        'avatarV': avatarV,
-        'hasPin': hasPin,
-        'createdMs': createdMs,
-        'lastSeenMs': lastSeenMs,
-      };
+    'username': username,
+    'avatar': avatar,
+    'avatarV': avatarV,
+    'hasPin': hasPin,
+    'createdMs': createdMs,
+    'lastSeenMs': lastSeenMs,
+  };
 }
 
 /// Respuesta de `GET /api/profiles`.
 class ProfilesData {
-  const ProfilesData(this.items,
-      {this.current,
-      this.max = maxProfiles,
-      this.avatarCount = 0,
-      this.hasDeviceProgress = false});
+  const ProfilesData(
+    this.items, {
+    this.current,
+    this.max = maxProfiles,
+    this.avatarCount = 0,
+    this.hasDeviceProgress = false,
+  });
   final List<UserProfile> items;
 
   /// Nombre de usuario con el que está actuando este dispositivo (null = aún ninguno).
@@ -1238,45 +1353,47 @@ class ProfilesData {
   }
 
   factory ProfilesData.fromJson(Map<String, dynamic> j) => ProfilesData(
-        [
-          for (final e in (j['items'] as List? ?? const []))
-            UserProfile.fromJson((e as Map).cast<String, dynamic>())
-        ],
-        current: j['current'] as String?,
-        max: (j['max'] as num?)?.toInt() ?? maxProfiles,
-        avatarCount: (j['avatarCount'] as num?)?.toInt() ?? 0,
-        hasDeviceProgress: (j['hasDeviceProgress'] as bool?) ?? false,
-      );
+    [
+      for (final e in (j['items'] as List? ?? const []))
+        UserProfile.fromJson((e as Map).cast<String, dynamic>()),
+    ],
+    current: j['current'] as String?,
+    max: (j['max'] as num?)?.toInt() ?? maxProfiles,
+    avatarCount: (j['avatarCount'] as num?)?.toInt() ?? 0,
+    hasDeviceProgress: (j['hasDeviceProgress'] as bool?) ?? false,
+  );
 }
 
 /// Actualización del cliente Android que hay en el servidor (carpeta `updates/`).
 class AppUpdateInfo {
-  const AppUpdateInfo(
-      {required this.available,
-      this.packageName = '',
-      this.versionCode = 0,
-      this.versionName = '',
-      this.size = 0,
-      this.sha256 = ''});
+  const AppUpdateInfo({
+    required this.available,
+    this.packageName = '',
+    this.versionCode = 0,
+    this.versionName = '',
+    this.size = 0,
+    this.sha256 = '',
+  });
   final bool available;
   final String packageName, versionName, sha256;
   final int versionCode, size;
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> j) => AppUpdateInfo(
-      available: (j['available'] as bool?) ?? false,
-      packageName: (j['package'] as String?) ?? '',
-      versionCode: (j['versionCode'] as num?)?.toInt() ?? 0,
-      versionName: (j['versionName'] as String?) ?? '',
-      size: (j['size'] as num?)?.toInt() ?? 0,
-      sha256: (j['sha256'] as String?) ?? '');
+    available: (j['available'] as bool?) ?? false,
+    packageName: (j['package'] as String?) ?? '',
+    versionCode: (j['versionCode'] as num?)?.toInt() ?? 0,
+    versionName: (j['versionName'] as String?) ?? '',
+    size: (j['size'] as num?)?.toInt() ?? 0,
+    sha256: (j['sha256'] as String?) ?? '',
+  );
   Map<String, dynamic> toJson() => {
-        'available': available,
-        if (available) ...{
-          'package': packageName,
-          'versionCode': versionCode,
-          'versionName': versionName,
-          'size': size,
-          'sha256': sha256,
-        }
-      };
+    'available': available,
+    if (available) ...{
+      'package': packageName,
+      'versionCode': versionCode,
+      'versionName': versionName,
+      'size': size,
+      'sha256': sha256,
+    },
+  };
 }

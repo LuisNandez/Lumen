@@ -1,0 +1,29 @@
+[package]
+name = "lumen_rust"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico", "tga"] }
+url = "2"
+futures-util = "0.3"
+rand = "0.8"
+base64 = "0.22"
+regex = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+tempfile = "3"
+walkdir = "2"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+chrono = "0.4"
+percent-encoding = "2"
+notify = "8"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Console"] }

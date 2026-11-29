@@ -235,6 +235,7 @@ public final class BookAudioService extends Service {
         Map<String,Object> out=bookmark();
         out.put("active",true);
         out.put("local",book.get("local"));
+        out.put("revision",book.get("revision"));
         out.put("playing",player.getPlayWhenReady() && error==null && player.getPlaybackState()!=Player.STATE_ENDED);
         if(error!=null)out.put("error",error);
         return out;

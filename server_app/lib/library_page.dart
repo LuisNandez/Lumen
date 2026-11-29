@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -6,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:server_core/server_core.dart';
 
 import 'audiobooks_page.dart';
+import 'theme.dart';
+import 'widgets.dart';
 
 enum _Filter { all, noPoster, movies, shows }
 
@@ -63,9 +66,10 @@ class _LibraryPageState extends State<LibraryPage> {
   Widget build(BuildContext context) {
     final s = widget.server;
     if (s == null || !s.running) {
-      return const _Empty(
+      return const EmptyState(
           icon: Icons.power_settings_new,
-          text: 'Inicia el servidor para ver tu biblioteca.');
+          title: 'El servidor está detenido',
+          message: 'Inicia el servidor para ver tu biblioteca.');
     }
     final all = s.libraryEntries;
     final missing = all.where((e) => !e.hasPoster).length;
@@ -74,127 +78,153 @@ class _LibraryPageState extends State<LibraryPage> {
       for (final e in all)
         if (_passes(e, q)) e
     ];
-    LibraryEntry? sel;
-    for (final e in all) {
-      if (e.id == widget.selectedId) sel = e;
-    }
+    final sel = all.where((e) => e.id == widget.selectedId).firstOrNull;
 
-    final toolbar = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          SizedBox(
-            width: 260,
-            child: TextField(
-              controller: _q,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Buscar…',
-                border: const OutlineInputBorder(),
-                prefixIcon: const Icon(Icons.search, size: 20),
-                suffixIcon: _q.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setState(_q.clear)),
-              ),
-            ),
-          ),
-          SegmentedButton<_Filter>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: [
-              ButtonSegment(
-                  value: _Filter.all, label: Text('Todo (${all.length})')),
-              ButtonSegment(
-                  value: _Filter.noPoster,
-                  label: Text('Sin carátula ($missing)')),
-              const ButtonSegment(value: _Filter.movies, label: Text('Películas')),
-              const ButtonSegment(value: _Filter.shows, label: Text('Series')),
-            ],
-            selected: {_filter},
-            onSelectionChanged: (v) => setState(() => _filter = v.first),
-          ),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.headphones_rounded, size: 18),
-            label: Text('Audiolibros (${s.audioBooks.books.length})'),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => AudioBooksPage(store: s.audioBooks))),
-          ),
-          if (s.tmdbEnabled && missing > 0)
-            FilledButton.tonalIcon(
-              icon: const Icon(Icons.auto_fix_high, size: 18),
-              label: const Text('Identificar automáticamente'),
-              onPressed: () {
-                s.autoScrapeAll();
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                    content: Text(
-                        'Buscando carátulas en segundo plano. Aparecerán solas.')));
-              },
-            ),
-        ],
-      ),
-    );
+    return LayoutBuilder(builder: (context, c) {
+      final wide = c.maxWidth >= 980;
+      final small = c.maxWidth < 560;
+      final pad = small ? 12.0 : 22.0;
 
-    final grid = list.isEmpty
-        ? const _Empty(
-            icon: Icons.movie_filter_outlined,
-            text: 'No hay nada que coincida con el filtro.')
-        : GridView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 170,
-                childAspectRatio: 2 / 3,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12),
-            itemCount: list.length,
-            itemBuilder: (_, i) {
-              final e = list[i];
-              final isSel = e.id == widget.selectedId;
-              return _PosterCard(
-                key: ValueKey(e.id),
-                server: s,
-                entry: e,
-                selected: isSel,
-                onTap: () => widget.onSelect(isSel ? null : e.id),
-              );
-            },
+      Widget chip(_Filter f, String label) => Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(label),
+              selected: _filter == f,
+              onSelected: (_) => setState(() => _filter = f),
+            ),
           );
 
-    return Row(children: [
-      Expanded(child: Column(children: [toolbar, Expanded(child: grid)])),
-      if (sel != null) ...[
-        const VerticalDivider(width: 1),
-        SizedBox(
-          width: 440,
-          child: _PosterEditor(
-            key: ValueKey(sel.id),
-            server: s,
-            entry: sel,
-            onClose: () => widget.onSelect(null),
+      final toolbar = Padding(
+        padding: EdgeInsets.fromLTRB(pad, 16, pad, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: math.max(160.0, math.min(380.0, c.maxWidth - pad * 2)),
+                child: TextField(
+                  controller: _q,
+                  onChanged: (_) => setState(() {}),
+                  decoration: fieldDeco(
+                    '',
+                    hint: 'Buscar en la biblioteca…',
+                    prefix: const Icon(Icons.search, size: 20),
+                    suffix: _q.text.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => setState(_q.clear)),
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.headphones_rounded, size: 18),
+                label: Text('Audiolibros (${s.audioBooks.books.length})'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => AudioBooksPage(store: s.audioBooks))),
+              ),
+              if (s.tmdbEnabled && missing > 0)
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.auto_fix_high, size: 18),
+                  label: const Text('Identificar automáticamente'),
+                  onPressed: () {
+                    s.autoScrapeAll();
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                        content: Text(
+                            'Buscando carátulas en segundo plano. Aparecerán solas.')));
+                  },
+                ),
+            ],
           ),
-        ),
-      ],
-    ]);
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty({required this.icon, required this.text});
-  final IconData icon;
-  final String text;
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 48, color: Colors.white38),
           const SizedBox(height: 12),
-          Text(text, style: const TextStyle(color: Colors.white60)),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              chip(_Filter.all, 'Todo (${all.length})'),
+              chip(_Filter.noPoster, 'Sin carátula ($missing)'),
+              chip(_Filter.movies, 'Películas'),
+              chip(_Filter.shows, 'Series'),
+            ]),
+          ),
         ]),
       );
+
+      final grid = list.isEmpty
+          ? const EmptyState(
+              icon: Icons.movie_filter_outlined,
+              title: 'Nada coincide con el filtro',
+              message: 'Prueba otra búsqueda o cambia el filtro.')
+          : GridView.builder(
+              padding: EdgeInsets.fromLTRB(pad, 4, pad, 24),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: small ? 140 : 176,
+                  childAspectRatio: 2 / 3,
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14),
+              itemCount: list.length,
+              itemBuilder: (_, i) {
+                final e = list[i];
+                final isSel = e.id == widget.selectedId;
+                return _PosterCard(
+                  key: ValueKey(e.id),
+                  server: s,
+                  entry: e,
+                  selected: isSel,
+                  onTap: () => widget.onSelect(isSel ? null : e.id),
+                );
+              },
+            );
+
+      final main = Column(children: [toolbar, Expanded(child: grid)]);
+      if (sel == null) return main;
+
+      final editor = _PosterEditor(
+        key: ValueKey(sel.id),
+        server: s,
+        entry: sel,
+        onClose: () => widget.onSelect(null),
+      );
+
+      // Ventana ancha: el editor va a la derecha. Ventana estrecha: se abre encima,
+      // como un panel deslizable con el fondo atenuado.
+      if (wide) {
+        return Row(children: [
+          Expanded(child: main),
+          Container(
+            width: math.max(400.0, math.min(480.0, c.maxWidth * 0.40)),
+            decoration: const BoxDecoration(
+                color: Pal.surface,
+                border: Border(left: BorderSide(color: Pal.line))),
+            child: editor,
+          ),
+        ]);
+      }
+      return Stack(children: [
+        main,
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => widget.onSelect(null),
+            child: const ColoredBox(color: Color(0xAA000000)),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox(
+            width: math.min(c.maxWidth, 480.0),
+            height: double.infinity,
+            child: Material(
+              color: Pal.surface,
+              elevation: 12,
+              shape: const Border(left: BorderSide(color: Pal.line)),
+              child: editor,
+            ),
+          ),
+        ),
+      ]);
+    });
+  }
 }
 
 /// Imagen de un archivo del disco. Lee los bytes (no usa la caché por ruta de Flutter),
@@ -237,8 +267,8 @@ class _ArtImageState extends State<_ArtImage> {
   @override
   Widget build(BuildContext context) {
     const placeholder = ColoredBox(
-        color: Colors.black26,
-        child: Center(child: Icon(Icons.movie_outlined, size: 36, color: Colors.white24)));
+        color: Pal.raised,
+        child: Center(child: Icon(Icons.movie_outlined, size: 36, color: Pal.faint)));
     return FutureBuilder<Uint8List?>(
       future: _bytes,
       builder: (_, snap) {
@@ -297,7 +327,7 @@ class _Chip extends StatelessWidget {
       );
 }
 
-class _PosterCard extends StatelessWidget {
+class _PosterCard extends StatefulWidget {
   const _PosterCard({
     super.key,
     required this.server,
@@ -311,61 +341,87 @@ class _PosterCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<_PosterCard> {
+  bool _hover = false;
+
+  @override
   Widget build(BuildContext context) {
-    final e = entry;
-    final primary = Theme.of(context).colorScheme.primary;
-    return Tooltip(
-      message: e.fileName,
-      waitDuration: const Duration(milliseconds: 600),
-      child: Material(
-        color: Colors.black26,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-                color: selected ? primary : Colors.transparent, width: 3)),
-        child: InkWell(
-          onTap: onTap,
-          child: Stack(fit: StackFit.expand, children: [
-            _artFor(server, e),
-            Positioned(
-              left: 6,
-              top: 6,
-              right: 6,
-              child: Row(children: [
-                if (!e.hasPoster) const _Chip('Sin carátula', Colors.amberAccent),
-                const Spacer(),
-                if (e.isShow) const _Chip('Serie', Colors.white70, icon: Icons.tv),
+    final e = widget.entry;
+    final selected = widget.selected;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: AnimatedScale(
+        scale: _hover || selected ? 1.025 : 1,
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        child: Tooltip(
+          message: e.fileName,
+          waitDuration: const Duration(milliseconds: 600),
+          child: Material(
+            color: Pal.raised,
+            clipBehavior: Clip.antiAlias,
+            elevation: _hover ? 8 : 0,
+            shadowColor: Colors.black,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                    color: selected ? Pal.accent : Pal.line,
+                    width: selected ? 2.5 : 1)),
+            child: InkWell(
+              onTap: widget.onTap,
+              child: Stack(fit: StackFit.expand, children: [
+                _artFor(widget.server, e),
+                Positioned(
+                  left: 8,
+                  top: 8,
+                  right: 8,
+                  child: Row(children: [
+                    if (!e.hasPoster)
+                      const _Chip('Sin carátula', Colors.amberAccent),
+                    const Spacer(),
+                    if (e.isShow)
+                      const _Chip('Serie', Colors.white70, icon: Icons.tv),
+                  ]),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(10, 26, 10, 10),
+                    decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Color(0xEE000000)])),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.2)),
+                          if (e.year != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text('${e.year}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.white70)),
+                            ),
+                        ]),
+                  ),
+                ),
               ]),
             ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
-                decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, Color(0xDD000000)])),
-                child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(e.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 12.5, fontWeight: FontWeight.w600)),
-                      if (e.year != null)
-                        Text('${e.year}',
-                            style: const TextStyle(
-                                fontSize: 11, color: Colors.white70)),
-                    ]),
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
     );
@@ -393,12 +449,11 @@ class _UrlDialogState extends State<_UrlDialog> {
   Widget build(BuildContext context) => AlertDialog(
         title: Text(widget.title),
         content: SizedBox(
-          width: 460,
+          width: dialogWidth(context, 460),
           child: TextField(
             controller: _c,
             autofocus: true,
-            decoration: const InputDecoration(
-                labelText: 'Dirección de la imagen (https://…)'),
+            decoration: fieldDeco('Dirección de la imagen (https://…)'),
             onSubmitted: (v) => Navigator.pop(context, v),
           ),
         ),
@@ -470,7 +525,7 @@ class _InfoDialogState extends State<_InfoDialog> {
     return AlertDialog(
       title: Text('Ficha de "${widget.title}"'),
       content: SizedBox(
-        width: 560,
+        width: dialogWidth(context, 560),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const SizedBox(height: 4),
@@ -552,12 +607,12 @@ class _EpisodesDialogState extends State<_EpisodesDialog> {
     return AlertDialog(
       title: Text('Capítulos de "${widget.title}"'),
       content: SizedBox(
-        width: 620,
-        height: 460,
+        width: dialogWidth(context, 620),
+        height: math.max(200.0, math.min(460.0, MediaQuery.sizeOf(context).height - 260)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text(
               'Escribe el nombre nuevo de cada capítulo. Si dejas uno vacío, vuelve al nombre original.',
-              style: TextStyle(fontSize: 12, color: Colors.white60)),
+              style: TextStyle(fontSize: 12, color: Pal.dim)),
           const SizedBox(height: 8),
           Expanded(
             child: ListView.builder(
@@ -584,7 +639,7 @@ class _EpisodesDialogState extends State<_EpisodesDialog> {
                                   r.season == 0
                                       ? 'E${r.episode}'
                                       : 'E${r.episode.toString().padLeft(2, '0')}',
-                                  style: const TextStyle(color: Colors.white60))),
+                                  style: const TextStyle(color: Pal.dim))),
                           Expanded(
                             child: TextField(
                               controller: _c[r.id],
@@ -819,7 +874,7 @@ class _PosterEditorState extends State<_PosterEditor> {
         child: Text(
             'Para buscar carátulas en TMDB escribe tu clave en Ajustes. '
             'Mientras tanto puedes usar una imagen de tu PC o una dirección web.',
-            style: TextStyle(color: Colors.white60)),
+            style: TextStyle(color: Pal.dim)),
       );
     }
     if (_searching) return const Center(child: CircularProgressIndicator());
@@ -833,12 +888,12 @@ class _PosterEditorState extends State<_PosterEditor> {
     if (r == null) {
       return const Center(
           child: Text('Escribe un título y pulsa Enter.',
-              style: TextStyle(color: Colors.white60)));
+              style: TextStyle(color: Pal.dim)));
     }
     if (r.isEmpty) {
       return const Center(
           child: Text('Sin resultados. Prueba otro título o quita el año.',
-              style: TextStyle(color: Colors.white60)));
+              style: TextStyle(color: Pal.dim)));
     }
     return ListView.separated(
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -883,10 +938,12 @@ class _PosterEditorState extends State<_PosterEditor> {
   @override
   Widget build(BuildContext context) {
     final e = _e;
-    const dim = TextStyle(fontSize: 12, color: Colors.white60);
+    const dim = TextStyle(fontSize: 12, color: Pal.dim);
     const compact = VisualDensity.compact;
-    return Container(
-      color: const Color(0x08FFFFFF),
+    return LayoutBuilder(builder: (context, box) {
+    final narrow = box.maxWidth < 400;
+    return Material(
+      color: Pal.surface,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
@@ -909,7 +966,7 @@ class _PosterEditorState extends State<_PosterEditor> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(
-              width: 130,
+              width: narrow ? 104 : 130,
               child: AspectRatio(
                 aspectRatio: 2 / 3,
                 child: ClipRRect(
@@ -950,8 +1007,8 @@ class _PosterEditorState extends State<_PosterEditor> {
                         style: TextStyle(
                             fontSize: 12,
                             color: e.hasPoster
-                                ? Colors.greenAccent
-                                : Colors.amberAccent)),
+                                ? Pal.ok
+                                : Pal.warn)),
                     const SizedBox(height: 10),
                     Wrap(spacing: 8, runSpacing: 6, children: [
                       OutlinedButton.icon(
@@ -997,7 +1054,7 @@ class _PosterEditorState extends State<_PosterEditor> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(
-              width: 230,
+              width: narrow ? 140 : 230,
               child: AspectRatio(
                 aspectRatio: 16 / 9,
                 child: ClipRRect(
@@ -1031,8 +1088,8 @@ class _PosterEditorState extends State<_PosterEditor> {
                         style: TextStyle(
                             fontSize: 12,
                             color: e.hasBackdrop
-                                ? Colors.greenAccent
-                                : Colors.amberAccent)),
+                                ? Pal.ok
+                                : Pal.warn)),
                     const SizedBox(height: 10),
                     Wrap(spacing: 8, runSpacing: 6, children: [
                       OutlinedButton.icon(
@@ -1092,5 +1149,6 @@ class _PosterEditorState extends State<_PosterEditor> {
         Expanded(child: _resultsView()),
       ]),
     );
+    });
   }
 }
