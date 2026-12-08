@@ -57,11 +57,12 @@ async fn image(State(local): State<Local>, uri: Uri) -> Api {
     let id = q.get("id").map(String::as_str).unwrap_or("");
     let kind = q.get("kind").map(String::as_str).unwrap_or("");
     let path = match kind {
-        "poster" | "backdrop" => {
+        "poster" | "backdrop" | "logo" => {
             if id.is_empty() || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
                 return Err(missing());
             }
-            app.data.join("art").join(format!("{id}_{kind}.jpg"))
+            let ext = if kind == "logo" { "png" } else { "jpg" };
+            app.data.join("art").join(format!("{id}_{kind}.{ext}"))
         }
         "avatar" => {
             profiles::avatars(&app.avatars)
@@ -69,6 +70,12 @@ async fn image(State(local): State<Local>, uri: Uri) -> Api {
                 .find(|v| v.0 == id)
                 .ok_or_else(missing)?
                 .1
+        }
+        "upcomingPoster" => {
+            if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric()) {
+                return Err(missing());
+            }
+            app.data.join("upcoming").join(format!("{id}_poster.jpg"))
         }
         "bookPoster" | "bookBackdrop" => {
             let key = if kind == "bookPoster" { "poster" } else { "backdrop" };
@@ -287,6 +294,11 @@ async fn command(State(local): State<Local>, headers: HeaderMap, Json(req): Json
             let dir = app.data.join("audiobooks").join(string(&book["id"]));
             let trash = tempfile::tempdir_in(&app.data)?;
             std::fs::rename(dir, trash.path().join("book"))?;
+            if let Err(e) =
+                comments::purge(&mut app.db.lock().unwrap(), "b", string(&book["id"]))
+            {
+                eprintln!("Comentarios: {e}");
+            }
             app.notify("library");
             Value::Null
         }

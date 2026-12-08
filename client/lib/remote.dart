@@ -7,6 +7,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'core.dart';
 import 'native.dart';
+import 'comments.dart' show commentsPulseKey, commentsPulseProvider;
+import 'mentions.dart' show mentionsPulseProvider;
 import 'profiles.dart' show profilesProvider;
 import 'updater.dart';
 
@@ -287,9 +289,27 @@ class RemoteNotifier extends Notifier<RemoteState> {
       case 'update':
         // El dueño dejó, cambió o quitó el APK en el servidor.
         ref.read(updaterProvider.notifier).check();
+      case 'upcoming':
+        // El dueño añadió, cambió o quitó un estreno de "Próximamente".
+        ref.invalidate(upcomingProvider);
+      case 'comments':
+        // Alguien comentó, editó, borró o reaccionó en alguna ficha. `legacy` es la
+        // copia sin ámbito que el servidor manda a los clientes anteriores.
+        if (m['legacy'] != true) {
+          ref
+              .read(commentsPulseProvider.notifier)
+              .bump(commentsPulseKey('${m['key']}'));
+        }
+      case 'mentions':
+        // Alguien mencionó a uno o varios perfiles (`users`: sus claves) o un dispositivo del
+        // mismo perfil leyó avisos: cada cliente vuelve a pedir su lista si le toca.
+        ref.read(mentionsPulseProvider.notifier).bump([
+          for (final u in (m['users'] as List? ?? const [])) '$u'
+        ]);
       case 'profiles':
-        // Otro dispositivo creó, cambió o borró un perfil.
+        // Otro dispositivo creó, cambió o borró un perfil (si se borró, también sus comentarios).
         ref.invalidate(profilesProvider);
+        ref.read(commentsPulseProvider.notifier).bump('*');
       case 'command':
         _cmds.add(m);
       case 'party_state' || 'party_invite' || 'party_end':

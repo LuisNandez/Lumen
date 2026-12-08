@@ -45,6 +45,8 @@ fn ops(page: usize) -> &'static [&'static str] {
             "Portada por URL",
             "Fondo por URL",
             "Títulos de episodios",
+            "Copiar capítulos a biblioteca",
+            "Mover capítulos a biblioteca",
             "Restablecer ficha",
             "Ver miniatura",
             "Ver portada",
@@ -337,8 +339,11 @@ fn fields(w: HWND, d: &Desk) {
                 add(e["id"].as_str().unwrap_or(""), &e["title"]);
             }
         }
-        "Copiar a biblioteca" | "Mover a biblioteca" => {
-            if v["type"] == "tv" {
+        "Copiar a biblioteca"
+        | "Mover a biblioteca"
+        | "Copiar capítulos a biblioteca"
+        | "Mover capítulos a biblioteca" => {
+            if v["type"] == "tv" || v["isShow"] == true {
                 lines.push("1 | 1 | ".into())
             } else {
                 add("Archivo", &Value::Null);
@@ -441,6 +446,9 @@ fn fields(w: HWND, d: &Desk) {
         "Copiar a biblioteca" | "Mover a biblioteca" if v["type"] == "tv" => {
             "Un capítulo por línea: temporada | episodio | archivo."
         }
+        "Copiar capítulos a biblioteca" | "Mover capítulos a biblioteca" => {
+            "Para la serie elegida. Un capítulo por línea: temporada | episodio | archivo. Los que ya existen se omiten."
+        }
         _ => "Datos de la acción",
     };
     set(w, LABEL, if summary.is_empty() { help } else { &summary });
@@ -466,6 +474,8 @@ fn fields(w: HWND, d: &Desk) {
                 op,
                 "Copiar a biblioteca"
                     | "Mover a biblioteca"
+                    | "Copiar capítulos a biblioteca"
+                    | "Mover capítulos a biblioteca"
                     | "Portada local"
                     | "Fondo local"
                     | "Importar avatar"
@@ -641,6 +651,22 @@ fn payload(w: HWND, d: &Desk) -> Result<Payload, String> {
         ),
         "Títulos de episodios" => ("renameEpisodes", json!(map)),
         "Eliminar petición" => ("deleteRequest", json!({"tmdbId":id,"type":v["type"]})),
+        "Copiar capítulos a biblioteca" | "Mover capítulos a biblioteca" => {
+            if v["isShow"] != true {
+                return Err("Elige una serie de la biblioteca".into());
+            }
+            let mut eps = Vec::new();
+            for r in parts {
+                if r.len() != 3 {
+                    return Err("Se requieren temporada, episodio y archivo".into());
+                }
+                eps.push(json!({"season":r[0].parse::<i32>().map_err(|_|"Temporada inválida")?,"episode":r[1].parse::<i32>().map_err(|_|"Episodio inválido")?,"path":r[2]}));
+            }
+            (
+                "fulfill",
+                json!({"id":id,"move":op.starts_with("Mover"),"episodes":eps}),
+            )
+        }
         "Copiar a biblioteca" | "Mover a biblioteca" => {
             let mut a = json!({"tmdbId":id,"move":op.starts_with("Mover"),"path":val("Archivo")});
             if v["type"] == "tv" {
@@ -1194,6 +1220,7 @@ unsafe extern "system" fn proc(w: HWND, m: u32, a: usize, b: isize) -> isize {
                             | "Restablecer PIN"
                             | "Restablecer ficha"
                             | "Mover a biblioteca"
+                            | "Mover capítulos a biblioteca"
                     ))
                     && MessageBoxW(
                         w,

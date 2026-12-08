@@ -9,7 +9,7 @@ type ResultV = Result<Value, Error>;
 fn get<'a>(q: &'a Query, k: &str, default: &'a str) -> &'a str {
     q.get(k).map(String::as_str).unwrap_or(default)
 }
-async fn fetch(app: &App, path: &str, mut params: Query) -> ResultV {
+pub(crate) async fn fetch(app: &App, path: &str, mut params: Query) -> ResultV {
     if app.tmdb.is_empty() {
         return Err(err(400, "Falta la clave de TMDB en el servidor."));
     }
@@ -91,7 +91,7 @@ fn req_key(id: i64, kind: &str) -> String {
         id.to_string()
     }
 }
-fn owned(app: &App, db: &Store) -> BTreeSet<String> {
+pub(crate) fn owned(app: &App, db: &Store) -> BTreeSet<String> {
     let cat = app.catalog.read().unwrap();
     cat.videos
         .values()
@@ -217,6 +217,9 @@ pub async fn requests(
         db.docs["requests"]["items"][&key] = v.clone();
     }
     db.save("requests")?;
+    if by.is_empty() {
+        comments::purge(&mut db, "t", &key)?;
+    }
     if !del && !before.contains(&person) {
         app.event("request",json!({"tmdbId":id,"title":v["title"],"year":v["year"],"posterUrl":v["posterUrl"],"device":label,"alsoBy":before}));
     }
@@ -485,12 +488,70 @@ async fn picture(app: &App, id: &str, kind: &str, url: &str) -> bool {
             _ => return false,
         }
     }
+    let ext = if kind == "logo" { "png" } else { "jpg" };
+    // Logos must keep their transparency: only real PNG files are accepted.
+    if kind == "logo" && !bytes.starts_with(b"\x89PNG") {
+        return false;
+    }
     !bytes.is_empty()
         && atomic(
-            &app.data.join("art").join(format!("{id}_{kind}.jpg")),
+            &app.data.join("art").join(format!("{id}_{kind}.{ext}")),
             &bytes,
         )
         .is_ok()
+}
+/// Tint for the detail screens, computed from the stored poster.
+pub async fn poster_color(app: &App, id: &str) -> Option<String> {
+    let path = app.data.join("art").join(format!("{id}_poster.jpg"));
+    if !path.is_file() {
+        return None;
+    }
+    tokio::task::spawn_blocking(move || images::accent(&path))
+        .await
+        .ok()
+        .flatten()
+}
+/// Best title logo from a TMDB `images` block: the server language first,
+/// then English, then logos without text language; most voted within each.
+pub(crate) fn pick_logo(images: &Value, lang: &str) -> Option<String> {
+    let mut best: Option<(u8, f64, String)> = None;
+    for l in rows(&images["logos"]) {
+        let Some(path) = l["file_path"].as_str().filter(|p| p.ends_with(".png")) else {
+            continue;
+        };
+        let rank = match l["iso_639_1"].as_str() {
+            Some(x) if x == lang => 3,
+            Some("en") => 2,
+            None | Some("xx") => 1,
+            Some(_) => continue,
+        };
+        let score = l["vote_average"].as_f64().unwrap_or(0.);
+        if best.as_ref().is_none_or(|b| (rank, score) > (b.0, b.1)) {
+            best = Some((rank, score, path.to_owned()));
+        }
+    }
+    best.map(|b| b.2)
+}
+pub(crate) fn language(app: &App) -> &str {
+    app.language.split('-').next().unwrap_or("es")
+}
+/// Downloads the title logo for `id`. Returns the new `logoV` (or null when
+/// TMDB has none, in which case a stale logo of a previous match is removed).
+async fn fetch_logo(app: &App, id: &str, images: &Value) -> Value {
+    let path = app.data.join("art").join(format!("{id}_logo.png"));
+    if let Some(file) = pick_logo(images, language(app))
+        && picture(
+            app,
+            id,
+            "logo",
+            &format!("https://image.tmdb.org/t/p/w500{file}"),
+        )
+        .await
+    {
+        return json!(now());
+    }
+    let _ = std::fs::remove_file(path);
+    Value::Null
 }
 fn cert(d: &Value, kind: &str) -> (Option<String>, Option<String>) {
     let v = &d[if kind == "tv" {
@@ -539,9 +600,13 @@ async fn match_profile(app: &App, id: &str, tmdb: i64, kind: &str) -> Result<(),
         Query::from([
             (
                 "append_to_response".into(),
-                format!("credits,videos,external_ids,{extra}"),
+                format!("credits,videos,external_ids,images,{extra}"),
             ),
             ("include_video_language".into(), "es,en,null".into()),
+            (
+                "include_image_language".into(),
+                format!("{},en,null", language(app)),
+            ),
         ]),
     )
     .await?;
@@ -563,6 +628,20 @@ async fn match_profile(app: &App, id: &str, tmdb: i64, kind: &str) -> Result<(),
             p[&version] = json!(now());
         }
     }
+    p["color"] = json!(poster_color(app, id).await);
+    let manual = {
+        let db = app.db.lock().unwrap();
+        let old = &db.docs["profiles"][id];
+        (old["logoManual"] == true).then(|| old["logoV"].clone())
+    };
+    match manual {
+        Some(v) => {
+            p["logoV"] = v;
+            p["logoManual"] = json!(true);
+        }
+        None => p["logoV"] = fetch_logo(app, id, &d["images"]).await,
+    }
+    p["logoAt"] = json!(now());
     save_profile(app, id, p)?;
     if tv {
         sync_episodes(app, id, tmdb, true).await?;
@@ -717,6 +796,7 @@ pub async fn edit(app: &App, id: &str, method: &str, rest: &[&str], b: &Value, o
                     let _ =
                         std::fs::remove_file(app.data.join("art").join(format!("{k}_{kind}.jpg")));
                 }
+                let _ = std::fs::remove_file(app.data.join("art").join(format!("{k}_logo.png")));
             }
             db.docs["profiles"]["_tried"][id] = json!(true);
             db.save("profiles")?;
@@ -783,6 +863,9 @@ pub async fn edit(app: &App, id: &str, method: &str, rest: &[&str], b: &Value, o
                 {
                     changes[format!("{k}V")] = json!(now());
                 }
+            }
+            if !changes["posterV"].is_null() {
+                changes["color"] = json!(poster_color(app, id).await);
             }
             let mut db = app.db.lock().unwrap();
             for (k, v) in entries(&changes) {
@@ -895,6 +978,27 @@ async fn backfill(app: &App) {
     };
     for (id, p) in items {
         let mut changes = json!({});
+        if p["color"].is_null()
+            && let Some(c) = poster_color(app, &id).await
+        {
+            changes["color"] = json!(c);
+        }
+        if p["logoAt"].is_null() && p["logoManual"] != true {
+            let kind = string(&p["mediaType"]);
+            if let Ok(v) = fetch(
+                app,
+                &format!("/{kind}/{}/images", p["tmdbId"]),
+                Query::from([(
+                    "include_image_language".into(),
+                    format!("{},en,null", language(app)),
+                )]),
+            )
+            .await
+            {
+                changes["logoV"] = fetch_logo(app, &id, &v).await;
+                changes["logoAt"] = json!(now());
+            }
+        }
         if p["certAt"].is_null()
             || (p["certification"].is_null() && now() - number(&p["certAt"]) > 60 * 86400000)
         {

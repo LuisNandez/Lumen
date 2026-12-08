@@ -71,6 +71,8 @@ class VideoItem {
     this.isShow = false,
     this.watchedMs = 0,
     this.tmdbId,
+    this.color,
+    this.logoV = 0,
   });
   final String id, title;
   final int size, positionMs;
@@ -108,6 +110,12 @@ class VideoItem {
   /// Id de TMDB de la película (solo películas identificadas; null en capítulos y series).
   final int? tmdbId;
 
+  /// Tono de la portada ("#rrggbb", sin oscurecer) para teñir el fondo de la ficha; null si no hay.
+  final String? color;
+
+  /// Versión del logo del título (PNG transparente); 0 = no hay. Sirve para refrescar la caché.
+  final int logoV;
+
   bool get isEpisode => showId != null;
 
   /// Ej.: "T1 · E2" (o "Especial 3" para la temporada 0).
@@ -141,6 +149,8 @@ class VideoItem {
     isShow: (j['isShow'] as bool?) ?? false,
     watchedMs: (j['watchedMs'] as int?) ?? 0,
     tmdbId: j['tmdbId'] as int?,
+    color: j['color'] as String?,
+    logoV: (j['logoV'] as num?)?.toInt() ?? 0,
   );
 
   Map<String, dynamic> toJson() => {
@@ -170,6 +180,8 @@ class VideoItem {
     'isShow': isShow,
     'watchedMs': watchedMs,
     'tmdbId': tmdbId,
+    'color': color,
+    'logoV': logoV,
   };
 
   String get sizeLabel => size >= 1073741824
@@ -414,9 +426,15 @@ class ShowItem {
     this.nextDurationMs,
     this.nextSeason,
     this.nextEpisode,
+    this.color,
+    this.logoV = 0,
   });
   final String id, name;
   final int episodes, seasons, posterV, backdropV, addedMs;
+
+  /// Tono de la portada ("#rrggbb") y versión del logo del título (0 = no hay).
+  final String? color;
+  final int logoV;
   final int? year;
   final double? rating;
   final String? overview;
@@ -457,6 +475,8 @@ class ShowItem {
     nextDurationMs: j['nextDurationMs'] as int?,
     nextSeason: j['nextSeason'] as int?,
     nextEpisode: j['nextEpisode'] as int?,
+    color: j['color'] as String?,
+    logoV: (j['logoV'] as num?)?.toInt() ?? 0,
   );
 
   Map<String, dynamic> toJson() => {
@@ -479,6 +499,8 @@ class ShowItem {
     'nextDurationMs': nextDurationMs,
     'nextSeason': nextSeason,
     'nextEpisode': nextEpisode,
+    'color': color,
+    'logoV': logoV,
   };
 
   /// La serie como "carátula" para las filas y rejillas de la biblioteca.
@@ -497,6 +519,8 @@ class ShowItem {
     matched: matched,
     show: name,
     isShow: true,
+    color: color,
+    logoV: logoV,
   );
 
   /// La serie para "Continuar viendo": igual que [toCard] pero con el capítulo que toca
@@ -520,6 +544,8 @@ class ShowItem {
     season: nextSeason,
     episode: nextEpisode,
     isShow: true,
+    color: color,
+    logoV: logoV,
   );
 }
 

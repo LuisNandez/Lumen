@@ -104,6 +104,12 @@ pattern!(
     r"(?i)\b(?:2160p|1080p|720p|480p|4k|uhd|bluray|blu-ray|brrip|bdrip|webrip|web-dl|webdl|hdrip|dvdrip|x264|x265|h264|h265|hevc|hdr|remux|latino|castellano|dual|multi)\b"
 );
 
+/// ¿Es el nombre de una carpeta de temporada ("Temporada 02", "Season 1", "S01", "Especiales"...)?
+/// Es la misma regla con la que el escaneo separa la carpeta de la serie de la de su temporada.
+pub fn is_season_dir(name: &str) -> bool {
+    SEASON.is_match(name) || SPECIAL.is_match(name)
+}
+
 /// Existing series IDs hash the *parsed* title and year. A year used as a
 /// title ("1923") must survive, and "[release group]" is never part of the key.
 pub fn clean(raw: &str) -> (String, Option<i64>) {
@@ -378,9 +384,10 @@ impl Catalog {
             ep = Some(et);
         }
         let mut out = json!({"id":id,"title":title,"size":v.size,"addedMs":v.added,"isShow":false,"positionMs":number(&db.docs["progress"][owner][id]),"watchedMs":number(&db.docs["watched"][owner][id]),"showId":v.series,"show":show,"epTitle":ep,"matched":(if v.series.is_some(){sp}else{p})["tmdbId"].is_number(),"tmdbId":if v.series.is_none()&&p["mediaType"]=="movie"{p["tmdbId"].clone()}else{Value::Null},"season":v.series.as_ref().map(|_|v.season),"episode":v.series.as_ref().map(|_|v.episode),"stillV":number(&p["stillV"])});
-        for k in ["posterV", "backdropV"] {
+        for k in ["posterV", "backdropV", "logoV"] {
             out[k] = json!(p[k].as_i64().or(sp[k].as_i64()).unwrap_or(0));
         }
+        out["color"] = p.get("color").filter(|c| c.is_string()).or(sp.get("color")).cloned().unwrap_or(Value::Null);
         out["genres"] = p
             .get("genres")
             .or(sp.get("genres"))
@@ -420,7 +427,7 @@ impl Catalog {
             }
         };
         let next = main[idx];
-        json!({"id":id,"name":p["title"].as_str().unwrap_or(&s.name),"episodes":eps.len(),"seasons":eps.iter().map(|v|number(&v["season"])).collect::<HashSet<_>>().len(),"year":p["year"].as_i64().or(s.year),"rating":p["rating"],"overview":p["overview"],"genres":p.get("genres").cloned().unwrap_or(json!([])),"posterV":number(&p["posterV"]),"backdropV":number(&p["backdropV"]),"addedMs":eps.iter().map(|v|number(&v["addedMs"])).max(),"matched":p["tmdbId"].is_number(),"nextId":next["id"],"inProgress":active,"watchedMs":watch,"nextPositionMs":if fraction(next)<0.95{number(&next["positionMs"])}else{0},"nextDurationMs":next["durationMs"],"nextSeason":next["season"],"nextEpisode":next["episode"]})
+        json!({"id":id,"name":p["title"].as_str().unwrap_or(&s.name),"episodes":eps.len(),"seasons":eps.iter().map(|v|number(&v["season"])).collect::<HashSet<_>>().len(),"year":p["year"].as_i64().or(s.year),"rating":p["rating"],"overview":p["overview"],"genres":p.get("genres").cloned().unwrap_or(json!([])),"posterV":number(&p["posterV"]),"backdropV":number(&p["backdropV"]),"logoV":number(&p["logoV"]),"color":p["color"],"addedMs":eps.iter().map(|v|number(&v["addedMs"])).max(),"matched":p["tmdbId"].is_number(),"nextId":next["id"],"inProgress":active,"watchedMs":watch,"nextPositionMs":if fraction(next)<0.95{number(&next["positionMs"])}else{0},"nextDurationMs":next["durationMs"],"nextSeason":next["season"],"nextEpisode":next["episode"]})
     }
     pub fn card(&self, id: &str, db: &Store, owner: &str) -> Option<Value> {
         if let Some(v) = self.videos.get(id) {
@@ -449,6 +456,16 @@ pub fn fraction(v: &Value) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn season_folders_are_told_apart_from_show_folders() {
+        for name in ["Temporada 02", "Season 1", "S01", "2ª Temporada", "Especiales"] {
+            assert!(is_season_dir(name), "{name}");
+        }
+        for name in ["Dark (2017)", "Extras Show", "1923 (2022)"] {
+            assert!(!is_season_dir(name), "{name}");
+        }
+    }
 
     #[test]
     fn dates_and_release_groups_preserve_the_title() {

@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared/shared.dart';
+import 'package:shared/upcoming.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -127,6 +128,19 @@ final newsProvider = FutureProvider.autoDispose<NewsData>((ref) async {
     return await api.news();
   } catch (_) {
     return const NewsData(); // servidor antiguo sin /api/news
+  }
+});
+
+/// Próximamente: estrenos con fecha que publica el servidor. Se recarga cuando el servidor
+/// avisa de un cambio (mensaje `upcoming`); un servidor antiguo sin `/api/upcoming` da lista vacía.
+final upcomingProvider =
+    FutureProvider.autoDispose<List<UpcomingItem>>((ref) async {
+  final api = ref.watch(apiProvider);
+  if (api == null) return const [];
+  try {
+    return await api.upcoming();
+  } catch (_) {
+    return const [];
   }
 });
 

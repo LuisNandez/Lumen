@@ -12,7 +12,13 @@ import 'package:shared/shared.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
-import 'audiobooks.dart' show BookNotificationGate;
+import 'audiobooks.dart'
+    show
+        BookMiniHost,
+        BookNotificationGate,
+        bookNavKey,
+        bookRouteObserver,
+        bookVideoScreen;
 import 'book_playback.dart';
 import 'core.dart';
 import 'downloads.dart';
@@ -71,10 +77,12 @@ Future<void> main() async {
     child: MaterialApp(
       title: 'Lumen',
       theme: isTv ? tvTheme(theme) : theme,
-      navigatorObservers: [SfxNavigatorObserver()],
+      navigatorKey: bookNavKey,
+      navigatorObservers: [SfxNavigatorObserver(), bookRouteObserver],
+      // Móvil / escritorio: mini reproductor de audiolibros que persiste en toda la app.
       builder: isTv
           ? (context, child) => tvTextScale(child ?? const SizedBox())
-          : null,
+          : (context, child) => BookMiniHost(child: child ?? const SizedBox()),
       // TV: video de intro (assets/video) que acaba en negro y se funde con la interfaz.
       // Móvil / escritorio: animación LUMEN de siempre (la app carga debajo y el sonido de
       // bienvenida suena al terminar).
@@ -619,6 +627,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void initState() {
     super.initState();
     Sfx.pushPlayer(); // con el video en pantalla callan los sonidos de navegación
+    bookVideoScreen(true); // el mini reproductor de audiolibros se esconde con video
     WidgetsBinding.instance.addObserver(this);
     if (_mobile) {
       SystemChrome.setPreferredOrientations(
@@ -1755,6 +1764,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   @override
   void dispose() {
     Sfx.popPlayer();
+    bookVideoScreen(false);
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _errSub?.cancel();

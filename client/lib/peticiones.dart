@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared/shared.dart';
 
 import 'api.dart';
+import 'comments.dart';
 import 'core.dart';
 import 'remote.dart';
 import 'sounds.dart';
@@ -331,6 +332,25 @@ void _showMovie(BuildContext context, TmdbMovie m) {
         FocusScope.of(context).nextFocus();
     });
   });
+}
+
+/// Abre la ficha de una petición desde un aviso de mención. [key] es la clave de
+/// `requests.json` (`123`, o `tv123` si es serie). false si ya no está pedida.
+Future<bool> openRequestSheet(
+    BuildContext context, WidgetRef ref, String key) async {
+  List<TmdbMovie> list;
+  try {
+    list = await ref.read(requestsProvider.future);
+  } catch (_) {
+    return false;
+  }
+  final hit = [
+    for (final m in list)
+      if ((m.type == 'tv' ? 'tv${m.id}' : '${m.id}') == key) m
+  ];
+  if (hit.isEmpty || !context.mounted) return false;
+  _showMovie(context, hit.first);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -2785,6 +2805,29 @@ class _MovieSheetState extends ConsumerState<_MovieSheet> {
     );
   }
 
+  /// Comentarios de la petición. Solo existen mientras alguien la tiene pedida (el
+  /// servidor los borra al quitarla) y necesitan el servidor encendido.
+  Widget _commentsBlock(TmdbMovie m) {
+    final api = ref.watch(apiProvider);
+    if (api == null || ref.watch(serverOfflineProvider)) {
+      return const SizedBox.shrink();
+    }
+    // Ya en la biblioteca y sin pedir: se comenta en su ficha de la biblioteca.
+    if (!m.requested && m.inLibrary) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: m.requested
+          ? CommentsSection(
+              api: api,
+              scope: CommentScope.request,
+              // La misma clave que en requests.json.
+              itemKey: m.isTv ? 'tv${m.id}' : '${m.id}',
+              title: m.title)
+          : const CommentsLocked(
+              'Pide este título para poder comentarlo con los demás.'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = _effective(widget.base, ref.watch(requestsProvider).valueOrNull,
@@ -2792,7 +2835,9 @@ class _MovieSheetState extends ConsumerState<_MovieSheet> {
     final mine = _mine(ref, m);
     final catalog = ref.watch(catalogProvider);
     final tv = ref.watch(tvModeProvider);
-    return ConstrainedBox(
+    // La hoja no es arrastrable: se sube con el teclado para que no tape el campo.
+    final keyboard = MediaQuery.of(context).viewInsets.bottom;
+    final sheet = ConstrainedBox(
       constraints:
           BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -2887,6 +2932,7 @@ class _MovieSheetState extends ConsumerState<_MovieSheet> {
                   ),
                 ],
                 _similarRow(),
+                _commentsBlock(m),
                 // TV: sitio extra al final para poder centrar también la fila de parecidas.
                 if (tv) const SizedBox(height: 150),
               ],
@@ -2894,7 +2940,8 @@ class _MovieSheetState extends ConsumerState<_MovieSheet> {
           ),
         ),
         // Botón fijo abajo: se ve sin tener que bajar hasta el final de la ficha.
-        DecoratedBox(
+        // Mientras se escribe en el móvil se oculta para dejar sitio.
+        if (tv || keyboard == 0) DecoratedBox(
           decoration: BoxDecoration(
               color: _sheetBg,
               border: Border(
@@ -2909,5 +2956,7 @@ class _MovieSheetState extends ConsumerState<_MovieSheet> {
         ),
       ]),
     );
+    return Padding(
+        padding: EdgeInsets.only(bottom: keyboard), child: sheet);
   }
 }

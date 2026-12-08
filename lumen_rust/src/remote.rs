@@ -2,6 +2,9 @@ use crate::{store::*, *};
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use std::collections::{BTreeMap, HashSet};
+use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+use std::time::Duration;
+use futures_util::stream::SplitSink;
 use tokio::sync::mpsc;
 #[derive(Default)]
 pub struct Hub {
@@ -393,8 +396,42 @@ fn record_hello(app: &App, token: &str, msg: &Value) -> bool {
     app.event("changed", json!("devices"));
     true
 }
+/// Writes outgoing messages and sends keep-alive pings on its own task, so a
+/// slow or stalled socket can never block the reader (which is what detects
+/// pongs). If nothing arrives from the client for 45 s, or a write stalls for
+/// more than 10 s, the connection is closed.
+async fn write_loop(
+    mut send: SplitSink<WebSocket, Message>,
+    mut rx: mpsc::Receiver<Value>,
+    last_seen: Arc<AtomicI64>,
+) {
+    let limit = Duration::from_secs(10);
+    let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+    heartbeat.tick().await;
+    loop {
+        tokio::select! {
+            outgoing = rx.recv() => {
+                let Some(value) = outgoing else { break };
+                let frame = Message::Text(value.to_string().into());
+                match tokio::time::timeout(limit, send.send(frame)).await {
+                    Ok(Ok(())) => {}
+                    _ => break,
+                }
+            }
+            _ = heartbeat.tick() => {
+                if now() - last_seen.load(Ordering::Relaxed) > 45_000 {
+                    break;
+                }
+                match tokio::time::timeout(limit, send.send(Message::Ping(Default::default()))).await {
+                    Ok(Ok(())) => {}
+                    _ => break,
+                }
+            }
+        }
+    }
+}
 pub async fn session(app: Shared, socket: WebSocket, token: String) {
-    let (tx, mut rx) = mpsc::channel(128);
+    let (tx, rx) = mpsc::channel(256);
     let id = {
         let db = app.db.lock().unwrap();
         if db.docs["tokens"].get(&token).is_none() {
@@ -418,33 +455,39 @@ pub async fn session(app: Shared, socket: WebSocket, token: String) {
         id
     };
     app.event("changed", json!("devices"));
-    let (mut send, mut recv) = socket.split();
-    let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
-    interval.tick().await;
-    let mut alive = true;
+    let (send, mut recv) = socket.split();
+    let last_seen = Arc::new(AtomicI64::new(now()));
+    let mut writer = tokio::spawn(write_loop(send, rx, last_seen.clone()));
     loop {
         tokio::select! {
-            outgoing = rx.recv() => {
-                let Some(value) = outgoing else { break; };
-                if send.send(Message::Text(value.to_string().into())).await.is_err() { break; }
-            }
-            _ = interval.tick() => {
-                if !alive || send.send(Message::Ping(Default::default())).await.is_err() { break; }
-                alive = false;
-            }
-            incoming = recv.next() => match incoming {
-                Some(Ok(Message::Pong(_))) => alive = true,
-                Some(Ok(Message::Text(text))) => {
-                    if let Ok(msg) = serde_json::from_str::<Value>(&text) {
-                        if msg["type"] == "hello" && !record_hello(&app, &token, &msg) { break; }
-                        app.hub.lock().unwrap().message(&id, msg);
+            _ = &mut writer => break,
+            incoming = recv.next() => {
+                let Some(Ok(frame)) = incoming else { break };
+                // Any inbound frame (text, pong, ping) proves the link is alive.
+                last_seen.store(now(), Ordering::Relaxed);
+                match frame {
+                    Message::Text(text) => {
+                        if let Ok(msg) = serde_json::from_str::<Value>(&text) {
+                            if msg["type"] == "hello" {
+                                // Disk writes (fsync) must not run on the async runtime.
+                                let (a, t, m) = (app.clone(), token.clone(), msg.clone());
+                                let known = tokio::task::spawn_blocking(move || record_hello(&a, &t, &m))
+                                    .await
+                                    .unwrap_or(false);
+                                if !known {
+                                    break;
+                                }
+                            }
+                            app.hub.lock().unwrap().message(&id, msg);
+                        }
                     }
+                    Message::Close(_) => break,
+                    _ => {}
                 }
-                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => break,
-                _ => {}
             }
         }
     }
+    writer.abort();
     app.hub.lock().unwrap().drop_peer(&id);
     app.event("changed", json!("devices"));
 }

@@ -231,6 +231,13 @@ pub fn handle(
         {
             return Err(err(400, "Nombre de usuario inválido."));
         }
+        // «todos» queda para avisar a todos en los comentarios (@todos).
+        if key == "todos" {
+            return Err(err(
+                400,
+                "Ese nombre está reservado para las menciones (@todos).",
+            ));
+        }
         if !u.is_null() || entries(&db.docs["users"]["users"]).count() >= 8 {
             return Err(err(
                 409,
@@ -308,16 +315,25 @@ pub fn purge(db: &mut Store, key: &str) -> Result<(), Error> {
     }
     remove(&mut db.docs["news"]["profiles"], &owner);
     db.save("news")?;
+    comments::purge_user(db, key)?;
+    let mut dropped = vec![];
     if let Some(map) = db.docs["requests"]["items"].as_object_mut() {
-        map.retain(|_, v| {
+        map.retain(|k, v| {
             if let Some(by) = v["by"].as_array_mut() {
                 by.retain(|u| *u != real);
+                if by.is_empty() {
+                    dropped.push(k.clone());
+                }
                 !by.is_empty()
             } else {
                 true
             }
         });
         db.save("requests")?;
+    }
+    // Peticiones que se quedaron sin nadie: sus comentarios también se van.
+    for k in dropped {
+        comments::purge(db, "t", &k)?;
     }
     Ok(())
 }

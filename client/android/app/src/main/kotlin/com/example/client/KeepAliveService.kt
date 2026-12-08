@@ -36,13 +36,35 @@ class KeepAliveService : Service() {
         }
         running = true
         acquireLocks()
-        return START_STICKY
+        // NOT_STICKY: si Android mata el proceso (p. ej. al cerrar la app desde recientes),
+        // el sistema NO relanza el servicio, así que la notificación no reaparece sola.
+        return START_NOT_STICKY
+    }
+
+    /// Se llama al quitar la app de recientes (requiere android:stopWithTask="false").
+    /// Cierra el servicio y retira la notificación de Lumen.
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        shutDown()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun shutDown() {
+        running = false
+        lastProgress = null
+        releaseLocks()
+        try {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            else @Suppress("DEPRECATION") stopForeground(true)
+        } catch (_: Exception) {}
+        try { nm(this).cancel(NOTIF_ID) } catch (_: Exception) {}
+        stopSelf()
     }
 
     override fun onDestroy() {
         running = false
         lastProgress = null
         releaseLocks()
+        try { nm(this).cancel(NOTIF_ID) } catch (_: Exception) {}
         super.onDestroy()
     }
 

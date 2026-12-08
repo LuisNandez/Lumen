@@ -70,6 +70,8 @@ impl Store {
             "news",
             "added",
             "meta",
+            "upcoming",
+            "comments",
         ] {
             docs[key] = match fs::read(dir.join(format!("{key}.json"))) {
                 Ok(bytes) => {
@@ -95,6 +97,15 @@ impl Store {
             locks: HashMap::new(),
             timestamps: HashMap::new(),
         };
+        // comments.json anterior (solo "Próximamente"): se pasa a claves "ámbito:clave",
+        // guardando antes una copia del original.
+        if crate::comments::migrate(&mut db.docs["comments"]) {
+            let backup = db.dir.join("comments.json.v1.bak");
+            if !backup.exists() {
+                fs::copy(db.dir.join("comments.json"), backup)?;
+            }
+            db.save("comments")?;
+        }
         if !db.docs["news"]["baselineMs"].is_i64() {
             db.docs["news"]["baselineMs"] = json!(now());
             db.save("news")?;

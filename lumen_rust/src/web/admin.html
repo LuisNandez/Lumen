@@ -119,10 +119,12 @@ input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
 .cap span{color:var(--dim);font-size:12.5px}
 
 /* ---------- detail ---------- */
-.detail{position:relative;min-height:100%}
+.detail{position:relative;min-height:100%;--tint:var(--bg);--tint-rgb:17,19,21;background:radial-gradient(120% 80% at 75% 0%,var(--glow,transparent),transparent 70%),var(--tint);transition:background-color .4s}
+.logo{display:block;max-width:min(480px,100%);max-height:150px;width:auto;height:auto;object-fit:contain;object-position:left bottom;margin:4px 0 16px;filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .backdrop{position:absolute;inset:0 0 auto 0;height:min(78vh,640px);background-size:cover;background-position:center 25%;opacity:0;transition:opacity .5s}
 .backdrop.ok{opacity:1}
-.backdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--bg) 0%,rgba(17,19,21,.86) 38%,rgba(17,19,21,.45) 70%,rgba(17,19,21,.7) 100%),linear-gradient(0deg,var(--bg) 0%,transparent 45%)}
+.backdrop::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--tint) 0%,rgba(var(--tint-rgb),.86) 38%,rgba(var(--tint-rgb),.4) 70%,rgba(var(--tint-rgb),.65) 100%),linear-gradient(0deg,var(--tint) 0%,transparent 50%)}
 .dwrap{position:relative;padding:22px 40px 60px}
 .back{margin-bottom:26px}
 .hero{display:grid;grid-template-columns:260px 1fr;gap:40px;align-items:start}
@@ -309,6 +311,7 @@ async function run(op, args, done) {
 const ICONS = {
   library:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3z"/>',
   requests:'<path d="M12 5v14M5 12h14"/>',
+  upcoming:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   books:'<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/>',
   users:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   devices:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
@@ -368,15 +371,15 @@ const startPage = new URLSearchParams(location.search).get("p");
 if (startPage) S.view = startPage;
 
 const SECTIONS = [
-  ["library", "Biblioteca", "library"], ["requests", "Peticiones", "requests"], ["books", "Audiolibros", "books"],
+  ["library", "Biblioteca", "library"], ["requests", "Peticiones", "requests"], ["upcoming", "Próximamente", "upcoming"], ["books", "Audiolibros", "books"],
   ["-", "Usuarios"], ["users", "Perfiles", "users"], ["devices", "Dispositivos", "devices"], ["avatars", "Avatares", "avatars"],
   ["-", "Sistema"], ["updates", "Actualizaciones", "updates"], ["server", "Servidor", "server"],
 ];
-const PLACEHOLDERS = {library:"Buscar en Biblioteca", requests:"Buscar peticiones", books:"Buscar audiolibros", users:"Buscar perfiles", devices:"Buscar dispositivos", avatars:"Buscar avatares", updates:"", server:""};
+const PLACEHOLDERS = {library:"Buscar en Biblioteca", requests:"Buscar peticiones", upcoming:"Buscar en Próximamente", books:"Buscar audiolibros", users:"Buscar perfiles", devices:"Buscar dispositivos", avatars:"Buscar avatares", updates:"", server:""};
 
 function renderNav() {
   const d = S.data || {};
-  const counts = {library: (d.items || []).length, requests: (d.requests || []).filter(r => !r.inLibrary).length, books: (d.books || []).length, users: (d.users || []).length, devices: (d.devices || []).length};
+  const counts = {library: (d.items || []).length, requests: (d.requests || []).filter(r => !r.inLibrary).length, upcoming: (d.upcoming || []).filter(u => u.visible).length, books: (d.books || []).length, users: (d.users || []).length, devices: (d.devices || []).length};
   $("#nav").innerHTML = SECTIONS.map(([k, label, icon]) => k === "-" ? `<div class="navlabel">${label}</div>` :
     `<button data-go="${k}" class="${S.view === k ? "on" : ""}">${ic(icon)}<span>${label}</span>${counts[k] ? `<em class="count ${k === "requests" ? "" : "muted"}" style="font-style:normal">${counts[k]}</em>` : ""}</button>`).join("");
   $("#sidefoot").innerHTML = d.pin != null ? `<span>PIN de emparejamiento</span><b>${esc(d.pin)}</b><span>${d.open ? "Acceso abierto" : "Se exige PIN"}</span>` : "";
@@ -430,7 +433,7 @@ function render(keepScroll) {
   renderNav();
   if (!S.data) { $("#view").innerHTML = `<div class="page"><div class="posters">${Array.from({length: 18}, () => `<div><div class="art skeleton"></div></div>`).join("")}</div></div>`; return; }
   const top = $("#view").scrollTop;
-  const fn = {library: S.detail ? viewItem : viewLibrary, requests: viewRequests, books: S.detail ? viewBook : viewBooks, users: viewUsers, devices: viewDevices, avatars: viewAvatars, updates: viewUpdates, server: viewServer}[S.view] || viewLibrary;
+  const fn = {library: S.detail ? viewItem : viewLibrary, requests: viewRequests, upcoming: viewUpcoming, books: S.detail ? viewBook : viewBooks, users: viewUsers, devices: viewDevices, avatars: viewAvatars, updates: viewUpdates, server: viewServer}[S.view] || viewLibrary;
   fn($("#view"));
   if (keepScroll) $("#view").scrollTop = top;
 }
@@ -522,6 +525,20 @@ function viewLibrary(el) {
   el.querySelector('[data-act="scan"]').onclick = () => run("scan", {}, "Biblioteca reescaneada.");
   el.querySelector('[data-act="scrape"]').onclick = () => run("scrape", {}, "Identificación iniciada. Las fichas aparecerán en unos momentos.");
 }
+// Background tint from the poster color: same hue, kept dark so text stays
+// readable, plus a brighter glow for the top of the screen.
+function tintFrom(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return null;
+  const n = parseInt(m[1], 16); let r = (n >> 16) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min; let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360; const l = (max + min) / 2; const sat = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const rgbOf = (hh, ss, ll) => { const c = (1 - Math.abs(2 * ll - 1)) * ss, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), mm = ll - c / 2;
+    const [a, bb, cc] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
+    return [a + mm, bb + mm, cc + mm].map(v => Math.round(v * 255)); };
+  const s = Math.min(sat, .55), dark = rgbOf(h, s, .12), glow = rgbOf(h, Math.min(sat, .7), .3);
+  return {bg: `rgb(${dark})`, rgb: dark.join(","), glow: `rgba(${glow},.55)`};
+}
 function profileOf(v) { return Object.assign({}, v, (S.data.profiles || {})[v.id] || {}); }
 function viewItem(el) {
   const v = (S.data.items || []).find(x => x.id === S.detail);
@@ -532,7 +549,8 @@ function viewItem(el) {
   const seasons = [...new Set(eps.map(e => e.season))].sort((a, b) => (a === 0) - (b === 0) || a - b);
   if (S.lib.season == null || !seasons.includes(S.lib.season)) S.lib.season = seasons[0] ?? null;
   const shown = eps.filter(e => e.season === S.lib.season).sort((a, b) => a.episode - b.episode);
-  el.innerHTML = `<div class="detail">
+  const tint = tintFrom(p.color || v.color);
+  el.innerHTML = `<div class="detail" ${tint ? `style="--tint:${tint.bg};--tint-rgb:${tint.rgb};--glow:${tint.glow}"` : ""}>
     <div class="backdrop" id="bd"></div>
     <div class="dwrap">
       <button class="btn ghost back" data-back>${ic("back")}Biblioteca</button>
@@ -541,7 +559,8 @@ function viewItem(el) {
           <div class="edit"><button class="btn sm" data-art="poster" data-src="file">${ic("image")}Archivo</button><button class="btn sm" data-art="poster" data-src="url">${ic("link")}URL</button></div></div>
         <div>
           ${!v.matched ? `<span class="tag acc">Sin identificar en TMDB</span>` : ""}
-          <h1>${esc(p.title)}</h1>
+          ${v.logoV ? `<img class="logo" alt="${esc(p.title)}" src="${esc(img("logo", v.id, v.logoV))}" onerror="this.nextElementSibling.classList.remove('sr');this.remove()">` : ""}
+          <h1 class="${v.logoV ? "sr" : ""}">${esc(p.title)}</h1>
           ${p.originalTitle && p.originalTitle !== p.title ? `<div class="orig">${esc(p.originalTitle)}</div>` : ""}
           <div class="meta">${[p.year ? `<span>${esc(p.year)}</span>` : "", runtime ? `<span>${Math.floor(runtime / 60) ? Math.floor(runtime / 60) + " h " : ""}${runtime % 60} min</span>` : "", p.certification ? `<span class="cert">${esc(p.certification)}</span>` : "", p.rating ? `<span class="star">★ ${(+p.rating).toFixed(1)}</span>` : "", v.isShow ? `<span>${v.seasons} temporada${v.seasons == 1 ? "" : "s"} · ${v.episodes} episodios</span>` : ""].filter(Boolean).join("")}</div>
           ${p.tagline ? `<p class="tagline">${esc(p.tagline)}</p>` : ""}
@@ -552,6 +571,9 @@ function viewItem(el) {
             <button class="btn" data-act="auto">${ic("wand")}Automático</button>
             <button class="btn" data-art="backdrop" data-src="file">${ic("image")}Fondo</button>
             <button class="btn" data-art="backdrop" data-src="url">${ic("link")}Fondo por URL</button>
+            <button class="btn" data-act="logo">${ic("image")}${v.logoV ? "Cambiar logo" : "Logo"}</button>
+            ${v.logoV ? `<button class="btn ghost" data-act="nologo">Quitar logo</button>` : ""}
+            ${v.isShow ? `<button class="btn" data-act="addEps">${ic("plus")}Agregar capítulos</button>` : ""}
             <button class="btn ghost" data-act="thumb">${ic("film")}Miniatura</button>
             <button class="btn ghost" data-act="reset">${ic("reset")}Restablecer</button>
           </div>
@@ -564,7 +586,7 @@ function viewItem(el) {
           </dl>
         </div>
       </div>
-      ${v.isShow ? `<div class="section"><h2>Episodios <span class="spacer"></span><button class="btn sm primary" data-act="saveEps" disabled>Guardar títulos</button></h2>
+      ${v.isShow ? `<div class="section"><h2>Episodios <span class="spacer"></span><button class="btn sm" data-act="addEps2">${ic("plus")}Agregar capítulos</button><button class="btn sm primary" data-act="saveEps" disabled>Guardar títulos</button></h2>
         <div class="seasons">${seasons.map(s => `<button class="chip ${s === S.lib.season ? "on" : ""}" data-season="${s}">${s === 0 ? "Especiales" : "Temporada " + s}</button>`).join("")}</div>
         <table class="t"><thead><tr><th style="width:70px">Ep.</th><th>Título</th><th>Archivo</th></tr></thead><tbody>
         ${shown.map(e => `<tr><td class="mono">${e.season === 0 ? "E" : "T" + e.season + "·E"}${String(e.episode).padStart(2, "0")}</td><td><input class="in" data-ep="${esc(e.id)}" data-orig="${esc(e.manual ? e.title : "")}" value="${esc(e.manual ? e.title : "")}" placeholder="${esc(e.title || "")}"></td><td class="mono ellip" title="${esc(e.fileName)}">${esc(e.fileName)}</td></tr>`).join("")}
@@ -581,7 +603,12 @@ function viewItem(el) {
   act("edit", () => editItem(v, p));
   act("match", () => matchItem(v, p));
   act("auto", async () => { const r = await run("auto", {id: v.id}, false); if (r === false) toast("No se encontró una coincidencia en TMDB.", "info"); else if (r !== undefined) toast("Ficha identificada."); });
+  const addEps = () => fulfill({type: "tv", library: v.id, title: p.title});
+  act("addEps", addEps);
+  act("addEps2", addEps);
   act("reset", async () => { if (await confirmBox("Restablecer ficha", `Se borrarán los datos y las imágenes de <b>${esc(p.title)}</b>${v.isShow ? " y de sus episodios" : ""}. Podrás identificarlo de nuevo.`, "Restablecer")) run("reset", {id: v.id}, "Ficha restablecida."); });
+  act("logo", async () => { const path = await pick("image"); if (path) run("art", {id: v.id, kind: "logo", path}, "Logo actualizado. Usa un PNG con fondo transparente para mejores resultados."); });
+  act("nologo", async () => { if (await confirmBox("Quitar logo", "Se mostrará el título en texto. TMDB no volverá a ponerlo automáticamente; puedes subir otro cuando quieras.", "Quitar logo")) run("art", {id: v.id, kind: "logo", remove: true}, "Logo quitado."); });
   act("thumb", () => modal({title: "Miniatura del video", cls: "wide", body: `<div class="art wide skeleton" id="th"></div><p class="hint">Se genera a partir del video con FFmpeg.</p>`, onMount: m => {
     const i = new Image(); i.className = "ok"; i.onload = () => { const t = m.querySelector("#th"); t.classList.remove("skeleton"); t.append(i); }; i.onerror = () => { m.querySelector("#th").outerHTML = `<div class="empty-state"><b>Sin miniatura</b>${S.data.ffmpeg ? "No se pudo generar." : "FFmpeg no está disponible."}</div>`; }; i.src = img("thumb", v.id, Date.now()); }}));
   el.querySelectorAll("[data-art]").forEach(b => b.onclick = () => changeArt(v, b.dataset.art, b.dataset.src));
@@ -646,6 +673,132 @@ function matchItem(v, p) {
     }});
 }
 
+/* ============ upcoming ============ */
+const dayWord = u => u.daysLeft == null ? (u.dateText || "Sin fecha") : u.daysLeft > 1 ? `En ${u.daysLeft} días` : u.daysLeft === 1 ? "Mañana" : u.daysLeft === 0 ? "Hoy" : "Ya se estrenó";
+const longDate = iso => { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("es-MX", {day: "numeric", month: "long", year: "numeric"}); };
+const epCode = e => `${e.season}x${String(e.episode).padStart(2, "0")}`;
+const epText = eps => (eps || []).map(e => epCode(e) + (e.title ? " " + e.title : "")).join("\n");
+const epLabel = eps => eps.length === 1 ? epCode(eps[0]) : `${eps.length} capítulos (${epCode(eps[0])} a ${epCode(eps[eps.length - 1])})`;
+/* "2x05 Título" o "2x05-07", uno por línea → [{season, episode, title}] */
+function parseEps(txt) {
+  const out = [];
+  for (const line of txt.split("\n")) {
+    const l = line.trim();
+    if (!l) continue;
+    const m = l.match(/^(\d+)\s*[xX]\s*(\d+)(?:\s*-\s*(\d+))?\s*(.*)$/);
+    if (!m) throw new Error(`No entiendo "${l}". Usa 2x05 o 2x05-07, con el título opcional.`);
+    const a = +m[2], b = m[3] ? +m[3] : a;
+    if (b < a || b - a > 39) throw new Error(`Rango inválido en "${l}".`);
+    for (let n = a; n <= b; n++) out.push({season: +m[1], episode: n, title: a === b ? m[4].trim() : ""});
+  }
+  return out;
+}
+const EPS_HINT = "Uno por línea: 2x05 Título (el título es opcional) o un rango como 2x05-07.";
+const upPoster = u => u.posterV ? img("upcomingPoster", u.key, u.posterV) : (u.posterUrl || "");
+function viewUpcoming(el) {
+  const q = norm(S.query);
+  const rs = (S.data.upcoming || []).filter(u => !q || norm(u.title + " " + (u.note || "")).includes(q));
+  const live = rs.filter(u => u.visible), gone = rs.filter(u => !u.visible);
+  const row = u => `<div class="row">
+    <div class="thumb"><div class="art">${placeholder(u.title)}${upPoster(u) ? artImg(upPoster(u), u.title) : ""}</div></div>
+    <div class="grow"><h3>${esc(u.title)} ${u.note ? `<span style="color:var(--dim);font-weight:400">· ${esc(u.note)}</span>` : ""}</h3>
+      <p><span class="tag">${u.type === "tv" ? "Serie" : "Película"}</span> <span class="tag ${u.visible && u.date ? "acc" : ""}">${esc(dayWord(u))}</span>${u.inLibrary ? ` <span class="tag ok">En la biblioteca</span>` : ""}${u.episodes?.length ? ` <span class="tag">${esc(epLabel(u.episodes))}</span>` : ""} · ${esc(u.date ? longDate(u.date) : (u.dateText || "Sin fecha"))} · ${u.tmdbId ? (u.dateManual ? "fecha manual" : "fecha de TMDB") : "agregado a mano"}</p>
+      ${u.overview ? `<p style="margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:720px">${esc(u.overview)}</p>` : ""}</div>
+    <button class="btn" data-edit="${esc(u.key)}">${ic("edit")}Editar</button>
+    <button class="btn ghost icon" title="Quitar" aria-label="Quitar" data-del="${esc(u.key)}">${ic("trash")}</button></div>`;
+  el.innerHTML = `<div class="page"><div class="pagehead"><h1>Próximamente</h1><span class="sub">${live.length} estreno${live.length === 1 ? "" : "s"}</span><div class="spacer"></div>
+      <button class="btn" data-act="upRefresh">${ic("refresh")}Actualizar fechas</button>
+      <button class="btn primary" data-act="upAdd">${ic("plus")}Agregar</button></div>
+    ${rs.length ? `<div class="list">${live.map(row).join("")}</div>${gone.length ? `<div class="section"><h2>Ya estrenados o en la biblioteca</h2><p class="hint" style="margin:-6px 0 12px">Los clientes ya no los muestran.</p><div class="list">${gone.map(row).join("")}</div></div>` : ""}`
+    : `<div class="empty-state"><b>Nada por estrenar</b>Agrega películas o series con su fecha de estreno y aparecerán en el inicio de los dispositivos.</div>`}</div>`;
+  const find = k => (S.data.upcoming || []).find(u => u.key === k);
+  el.querySelector("[data-act=upAdd]").onclick = addUpcoming;
+  el.querySelector("[data-act=upRefresh]").onclick = () => run("upcomingRefresh", {}, "Fechas actualizadas desde TMDB.");
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editUpcoming(find(b.dataset.edit)));
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const u = find(b.dataset.del);
+    if (await confirmBox("Quitar de Próximamente", `¿Quitar <b>${esc(u.title)}</b> de la lista?`, "Quitar")) run("upcomingDelete", {key: u.key}, "Quitado de Próximamente.");
+  });
+}
+function addUpcoming() {
+  modal({title: "Agregar a Próximamente", cls: "wide",
+    body: `<div style="display:grid;grid-template-columns:1fr 150px auto auto;gap:10px;align-items:end">
+      <label class="f">Título<input class="in" name="q" autofocus placeholder="Busca en TMDB"></label>
+      <label class="f">Tipo<select class="in" name="t"><option value="movie">Película</option><option value="tv">Serie</option></select></label>
+      <button class="btn primary" data-s>${ic("search")}Buscar</button>
+      <button class="btn" data-sug>${ic("wand")}Estrenos de TMDB</button></div>
+      <div id="res"><p class="hint">Busca un título para tomar su fecha de estreno de TMDB, o mira los próximos estrenos más populares.</p></div>
+      <details style="margin-top:16px"><summary class="hint" style="cursor:pointer">Agregar a mano (sin TMDB)</summary>
+        <div style="display:grid;grid-template-columns:1fr 150px;gap:10px;margin-top:10px">
+          <label class="f">Título<input class="in" name="mt"></label>
+          <label class="f">Tipo<select class="in" name="mk"><option value="movie">Película</option><option value="tv">Serie</option></select></label>
+          <label class="f">Fecha de estreno<input class="in" type="date" name="md"></label>
+          <label class="f">Texto, si no hay fecha exacta<input class="in" name="mx" placeholder="Ej. Verano 2027"></label></div>
+        <label class="f" style="margin-top:10px">Sinopsis<textarea class="in" name="mo" rows="3"></textarea></label>
+        <label class="f" style="margin-top:10px">Capítulos que salen ese día (solo series, opcional)<textarea class="in" name="me" rows="2" placeholder="2x05 Título"></textarea><span class="hint">${EPS_HINT}</span></label>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:10px"><button class="btn" data-poster>${ic("image")}Elegir póster…</button><span class="hint" data-pname></span><div class="spacer"></div><button class="btn primary" data-manual>${ic("plus")}Agregar</button></div></details>`,
+    onMount: (m, close) => {
+      const res = m.querySelector("#res"), val = n => m.querySelector(`[name=${n}]`).value;
+      let posterPath = null;
+      const show = hits => {
+        res.innerHTML = hits.length ? `<div class="results">${hits.map(h => `<button class="card" data-tmdb="${h.id}" data-type="${esc(h.type)}" data-title="${esc(h.title)}" title="${esc(h.overview || "")}"><div class="art">${placeholder(h.title, h.type === "tv" ? "Serie" : "Película")}${h.posterUrl ? artImg(h.posterUrl, h.title) : ""}</div><div class="cap"><b>${esc(h.title)}</b><span>${esc(h.date ? longDate(h.date) : (h.year || ""))}</span></div></button>`).join("")}</div>`
+          : `<div class="empty-state"><b>Sin resultados</b>Prueba con otro título.</div>`;
+        res.querySelectorAll("[data-tmdb]").forEach(b => b.onclick = async () => {
+          if (await run("upcomingAdd", {tmdbId: +b.dataset.tmdb, type: b.dataset.type}, `${b.dataset.title} agregado a Próximamente.`) !== undefined) close();
+        });
+      };
+      const load = async fn => {
+        res.innerHTML = `<div class="results">${Array.from({length: 6}, () => `<div class="art skeleton"></div>`).join("")}</div>`;
+        try { show(await fn()); } catch (e) { res.innerHTML = `<div class="empty-state"><b>No se pudo consultar TMDB</b>${esc(e.message)}</div>`; }
+      };
+      const search = () => load(() => call("search", {q: val("q"), year: null, type: val("t")}));
+      m.querySelector("[data-s]").onclick = search;
+      m.querySelector("[name=q]").onkeydown = e => { if (e.key === "Enter") search(); };
+      m.querySelector("[data-sug]").onclick = () => load(() => call("upcomingSuggest", {}));
+      m.querySelector("[data-poster]").onclick = async () => { const p = await pick("image"); if (p) { posterPath = p; m.querySelector("[data-pname]").textContent = base(p); } };
+      m.querySelector("[data-manual]").onclick = async () => {
+        if (!val("mt").trim()) { toast("Escribe el título.", "err"); return; }
+        const args = {title: val("mt"), type: val("mk"), date: val("md"), dateText: val("mx"), overview: val("mo")};
+        if (val("mk") === "tv" && val("me").trim()) { try { args.episodes = parseEps(val("me")); } catch (e) { toast(e.message, "err"); return; } }
+        const r = await run("upcomingAdd", args, "Agregado a Próximamente.");
+        if (r === undefined) return;
+        if (posterPath && r.key) await run("upcomingPoster", {key: r.key, path: posterPath}, false);
+        close();
+      };
+    }});
+}
+function editUpcoming(u) {
+  if (!u) return;
+  modal({title: "Editar estreno", cls: "wide",
+    body: `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <label class="f" style="grid-column:1/3">Título<input class="in" name="title" value="${esc(u.title)}"></label>
+      <label class="f">Fecha de estreno<input class="in" type="date" name="date" value="${esc(u.date || "")}"></label>
+      <label class="f">Texto, si no hay fecha exacta<input class="in" name="dateText" value="${esc(u.dateText || "")}" placeholder="Ej. Verano 2027"></label>
+      <label class="f" style="grid-column:1/3">Nota (opcional)<input class="in" name="note" value="${esc(u.note || "")}" placeholder="Ej. Temporada 2"></label>
+      <label class="f" style="grid-column:1/3">Sinopsis<textarea class="in" name="overview" rows="4">${esc(u.overview || "")}</textarea></label>
+      ${u.type === "tv" ? `<label class="f" style="grid-column:1/3">Capítulos que salen ese día<textarea class="in" name="eps" rows="3" placeholder="2x05 Título">${esc(epText(u.episodes))}</textarea><span class="hint">${EPS_HINT}</span></label>` : ""}</div>
+      <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn" data-poster>${ic("image")}Póster propio…</button>
+        ${u.posterV ? `<button class="btn ghost" data-noposter>Quitar póster propio</button>` : ""}
+        ${u.tmdbId ? `<button class="btn ghost" data-auto>${ic("refresh")}Usar fecha y capítulos de TMDB</button>` : ""}</div>
+      ${u.tmdbId ? `<p class="hint" style="margin-top:10px">Mientras no cambies la fecha a mano, la fecha y los capítulos se actualizan solos desde TMDB (al pasar un capítulo, salta al siguiente). Si cambias solo los capítulos, se respetan hasta que TMDB mueva la fecha.</p>` : ""}`,
+    foot: `<button class="btn ghost" data-no>Cancelar</button><button class="btn primary" data-yes>Guardar</button>`,
+    onMount: (m, close) => {
+      m.querySelector("[data-no]").onclick = () => close(null);
+      m.querySelector("[data-yes]").onclick = async () => {
+        const args = {key: u.key};
+        for (const k of ["title", "date", "dateText", "note", "overview"]) { const v = m.querySelector(`[name=${k}]`).value; if (v !== (u[k] ?? "")) args[k] = v; }
+        const eps = m.querySelector("[name=eps]");
+        if (eps && eps.value.trim() !== epText(u.episodes).trim()) { try { args.episodes = parseEps(eps.value); } catch (e) { toast(e.message, "err"); return; } }
+        if (Object.keys(args).length === 1) { close(null); return; }
+        if (await run("upcomingEdit", args, "Guardado.") !== undefined) close(true);
+      };
+      m.querySelector("[data-poster]").onclick = async () => { const p = await pick("image"); if (p && await run("upcomingPoster", {key: u.key, path: p}, "Póster actualizado.") !== undefined) close(true); };
+      m.querySelector("[data-noposter]")?.addEventListener("click", async () => { if (await run("upcomingPoster", {key: u.key, remove: true}, "Se usará el póster de TMDB.") !== undefined) close(true); });
+      m.querySelector("[data-auto]")?.addEventListener("click", async () => { if (await run("upcomingEdit", {key: u.key, autoDate: true}, "Fecha y capítulos tomados de TMDB.") !== undefined) close(true); });
+    }});
+}
+
 /* ============ requests ============ */
 function viewRequests(el) {
   const q = norm(S.query);
@@ -656,7 +809,7 @@ function viewRequests(el) {
     <div class="grow"><h3>${esc(r.title)} ${r.year ? `<span style="color:var(--dim);font-weight:400">(${esc(r.year)})</span>` : ""}</h3>
       <p><span class="tag">${r.type === "tv" ? "Serie" : "Película"}</span> ${r.inLibrary ? `<span class="tag ok">En la biblioteca</span>` : ""} · Pedido por ${esc((r.byNames || []).join(", ") || "—")} · ${ago(r.createdMs)}</p>
       ${r.overview ? `<p style="margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:720px">${esc(r.overview)}</p>` : ""}</div>
-    ${r.inLibrary ? "" : `<button class="btn primary" data-ful="${r.id}" data-type="${esc(r.type)}">${ic("plus")}Agregar a la biblioteca</button>`}
+    ${r.inLibrary && r.type !== "tv" ? "" : `<button class="btn ${r.inLibrary ? "" : "primary"}" data-ful="${r.id}" data-type="${esc(r.type)}">${ic("plus")}${r.inLibrary ? "Agregar capítulos" : "Agregar a la biblioteca"}</button>`}
     <button class="btn ghost icon" title="Eliminar petición" aria-label="Eliminar petición" data-del="${r.id}" data-type="${esc(r.type)}">${ic("trash")}</button></div>`;
   el.innerHTML = `<div class="page"><div class="pagehead"><h1>Peticiones</h1><span class="sub">${open.length} pendiente${open.length == 1 ? "" : "s"}</span></div>
     ${rs.length ? `<div class="list">${open.map(row).join("")}</div>${done.length ? `<div class="section"><h2>Ya en la biblioteca</h2><div class="list">${done.map(row).join("")}</div></div>` : ""}`
@@ -674,11 +827,19 @@ function guessEpisode(name) {
   m = name.match(/(?:ep?|cap[ií]tulo|episodio)\s*[._ -]?(\d{1,3})/i) || name.match(/(?:^|\D)(\d{1,3})(?:\D*$)/);
   return [1, m ? +m[1] : 1];
 }
+/* Capítulos ya presentes de una serie de la biblioteca, como "temporada x episodio". */
+function haveEpisodes(showId) { return new Set(((S.data.episodes || {})[showId] || []).map(e => `${e.season}x${e.episode}`)); }
+/* Serie de la biblioteca que corresponde a una petición (por su id de TMDB). */
+function showOfRequest(r) { return r.type === "tv" ? (S.data.items || []).find(x => x.isShow && +((S.data.profiles || {})[x.id] || {}).tmdbId === +r.id) : null; }
+/* Agrega archivos a la biblioteca. `r` es una petición ({id: tmdbId, type, title, year}) o, para
+   ampliar una serie que ya está, {library: <id de la serie>, type: "tv", title}: no hace falta petición. */
 function fulfill(r) {
   const tv = r.type === "tv";
+  const showId = r.library || (showOfRequest(r) || {}).id || null;
+  const have = showId ? haveEpisodes(showId) : new Set();
   let files = [], path = null;
-  modal({title: `Agregar «${r.title}»`, cls: tv ? "wide" : "",
-    body: `<p class="hint" style="font-size:13px">${tv ? "Elige los archivos de los episodios y revisa la temporada y el número de cada uno. Los que ya existan se omiten." : "Elige el archivo de la película. Se nombrará como “" + esc(r.title) + (r.year ? " (" + r.year + ")" : "") + "”."}</p>
+  modal({title: showId ? `Agregar capítulos a «${r.title}»` : `Agregar «${r.title}»`, cls: tv ? "wide" : "",
+    body: `<p class="hint" style="font-size:13px">${tv ? (showId ? "Elige los archivos de los capítulos o temporadas nuevos y revisa la temporada y el número de cada uno. Quedan en la carpeta de la serie, en la subcarpeta de su temporada. Los que ya existen se omiten." : "Elige los archivos de los episodios y revisa la temporada y el número de cada uno. Los que ya existan se omiten.") : "Elige el archivo de la película. Se nombrará como “" + esc(r.title) + (r.year ? " (" + r.year + ")" : "") + "”."}</p>
       ${tv ? `<div><button class="btn" data-pick>${ic("folder")}Elegir episodios…</button></div><div id="eps"></div>`
         : `<div class="filepick"><div class="path" id="path">Ningún archivo elegido</div><button class="btn" data-pick>${ic("folder")}Elegir…</button></div>`}
       <div style="display:flex;align-items:center;gap:14px"><span class="hint" style="font-size:13px">Al agregar:</span><div class="seg" id="mode"><button class="on" data-m="copy">Copiar</button><button data-m="move">Mover</button></div></div>`,
@@ -686,12 +847,13 @@ function fulfill(r) {
     onMount: (m, close) => {
       let move = false;
       const yes = m.querySelector("[data-yes]");
+      const dup = f => have.has(`${f.season}x${f.episode}`);
       m.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { move = b.dataset.m === "move"; m.querySelectorAll("[data-m]").forEach(x => x.classList.toggle("on", x === b)); });
       const drawEps = () => {
-        m.querySelector("#eps").innerHTML = files.length ? `<table class="t"><thead><tr><th style="width:90px">Temporada</th><th style="width:90px">Episodio</th><th>Archivo</th><th></th></tr></thead><tbody>${files.map((f, i) => `<tr><td><input class="in" type="number" min="0" max="99" data-i="${i}" data-k="season" value="${f.season}"></td><td><input class="in" type="number" min="1" max="999" data-i="${i}" data-k="episode" value="${f.episode}"></td><td class="mono ellip" title="${esc(f.path)}">${esc(base(f.path))}</td><td><button class="btn ghost icon" data-rm="${i}" aria-label="Quitar">${ic("x")}</button></td></tr>`).join("")}</tbody></table>` : "";
-        m.querySelectorAll("[data-k]").forEach(i => i.oninput = () => files[i.dataset.i][i.dataset.k] = +i.value);
+        m.querySelector("#eps").innerHTML = files.length ? `<table class="t"><thead><tr><th style="width:90px">Temporada</th><th style="width:90px">Episodio</th><th>Archivo</th><th></th></tr></thead><tbody>${files.map((f, i) => `<tr><td><input class="in" type="number" min="0" max="99" data-i="${i}" data-k="season" value="${f.season}"></td><td><input class="in" type="number" min="1" max="999" data-i="${i}" data-k="episode" value="${f.episode}"></td><td class="mono ellip" title="${esc(f.path)}">${esc(base(f.path))}${dup(f) ? ` <span class="tag">Ya existe · se omite</span>` : ""}</td><td><button class="btn ghost icon" data-rm="${i}" aria-label="Quitar">${ic("x")}</button></td></tr>`).join("")}</tbody></table>` : "";
+        m.querySelectorAll("[data-k]").forEach(i => i.onchange = () => { files[i.dataset.i][i.dataset.k] = +i.value; drawEps(); });
         m.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { files.splice(+b.dataset.rm, 1); drawEps(); });
-        yes.disabled = !files.length;
+        yes.disabled = !files.some(f => !dup(f));
       };
       m.querySelector("[data-pick]").onclick = async () => {
         if (tv) {
@@ -705,7 +867,8 @@ function fulfill(r) {
       m.querySelector("[data-no]").onclick = () => close();
       yes.onclick = async () => {
         yes.disabled = true; yes.textContent = "Agregando…";
-        const args = tv ? {tmdbId: r.id, move, episodes: files.map(f => ({season: f.season, episode: f.episode, path: f.path}))} : {tmdbId: r.id, move, path};
+        const eps = files.filter(f => !dup(f)).map(f => ({season: f.season, episode: f.episode, path: f.path}));
+        const args = tv ? (showId ? {id: showId, move, episodes: eps} : {tmdbId: r.id, move, episodes: eps}) : {tmdbId: r.id, move, path};
         const v = await run("fulfill", args);
         if (v !== undefined) close(); else { yes.disabled = false; yes.textContent = "Agregar"; }
       };

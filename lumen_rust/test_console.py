@@ -64,6 +64,22 @@ def test(binary, temp):
         assert not ep.exists() and len(list(media.rglob("*S02E03.mp4")))==1
         call("deleteRequest",{"type":"tv","tmdbId":456})
         assert not any(x["id"]==456 for x in call("snapshot")["requests"])
+        # Añadir capítulos a una serie que ya está en la biblioteca: sin petición, desde su ficha.
+        show=next(x for x in call("snapshot")["items"] if x["isShow"])
+        more=temp/"episode2.mp4"
+        more.write_bytes(b"another local video fixture")
+        call("fulfill",{"id":show["id"],"move":False,"episodes":[{"path":str(more),"season":2,"episode":4},{"path":str(more),"season":3,"episode":1},{"path":str(more),"season":2,"episode":3}]})
+        assert more.is_file()
+        assert len(list(media.rglob("*S02E04.mp4")))==1 and len(list(media.rglob("*S03E01.mp4")))==1 and len(list(media.rglob("*S02E03.mp4")))==1
+        shown=call("snapshot")["episodes"][show["id"]]
+        assert {(e["season"],e["episode"]) for e in shown}=={(2,3),(2,4),(3,1)}
+        assert next(media.rglob("*S02E03.mp4")).parent.parent==next(media.rglob("*S03E01.mp4")).parent.parent
+        try: call("fulfill",{"id":show["id"],"move":False,"episodes":[{"path":str(more),"season":2,"episode":4}]})
+        except HTTPError as e: assert e.code==409
+        else: raise AssertionError("Existing episode copied again")
+        try: call("fulfill",{"id":"no-such-show","move":False,"episodes":[{"path":str(more),"season":1,"episode":1}]})
+        except HTTPError as e: assert e.code==404
+        else: raise AssertionError("Unknown series accepted")
         assert call("createPack",{"pack":"Empty pack"})=="Empty pack"
         assert "Empty pack" in call("packs")
         new_book={"title":"New book","author":"Author","poster":str(image),"tracks":[{"path":str(audio),"title":"A"},{"path":str(audio),"title":"B"}]}

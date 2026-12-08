@@ -4,6 +4,7 @@ import 'package:shared/shared.dart';
 
 import 'api.dart';
 import 'core.dart';
+import 'mentions.dart';
 import 'notifications.dart';
 import 'peticiones.dart' show PeticionesScreen;
 import 'remote.dart' show serverOfflineProvider;
@@ -30,7 +31,8 @@ class NewsBell extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final unread = (ref.watch(newsProvider).valueOrNull?.unread ?? 0) +
-        ref.watch(inboxUnreadProvider);
+        ref.watch(inboxUnreadProvider) +
+        ref.watch(mentionsUnreadProvider);
     final tv = ref.watch(tvModeProvider);
     return IconButton(
       tooltip: unread > 0 ? 'Novedades ($unread sin abrir)' : 'Novedades',
@@ -90,18 +92,21 @@ class NewsScreen extends ConsumerWidget {
     ref.invalidate(newsProvider);
   }
 
-  /// Abre el panel de la película pedida (si ya se puede localizar en la biblioteca);
-  /// si no, cae a la pantalla de Peticiones.
+  /// Abre la ficha de la película o la lista de capítulos de la serie pedida (si ya se
+  /// puede localizar en la biblioteca); si no, cae a la pantalla de Peticiones.
   Future<void> _openInbox(
       BuildContext context, WidgetRef ref, Api api, InboxItem it) async {
     ref.read(inboxProvider.notifier).markRead(it.key);
     final nav = Navigator.of(context);
+    final isTv = it.type == 'tv';
+    // La clave de las series es 'tv<id>' y la de las películas, solo '<id>'.
+    final tmdb = int.tryParse(isTv ? it.key.replaceFirst('tv', '') : it.key);
     String? videoId;
-    final tmdb = it.type == 'movie' ? int.tryParse(it.key) : null;
     if (tmdb != null) {
       try {
         for (final v in await api.library()) {
-          if (!v.isShow && !v.isEpisode && v.tmdbId == tmdb) {
+          final match = isTv ? v.isShow : (!v.isShow && !v.isEpisode);
+          if (match && v.tmdbId == tmdb) {
             videoId = v.id;
             break;
           }
@@ -109,10 +114,13 @@ class NewsScreen extends ConsumerWidget {
       } catch (_) {}
     }
     if (!context.mounted) return;
+    final id = videoId;
     nav.push(MaterialPageRoute(
-        builder: (_) => videoId != null
-            ? DetailScreen(videoId: videoId)
-            : const PeticionesScreen()));
+        builder: (_) => id == null
+            ? const PeticionesScreen()
+            : isTv
+                ? ShowScreen(showId: id)
+                : DetailScreen(videoId: id)));
   }
 
   @override
@@ -122,11 +130,12 @@ class NewsScreen extends ConsumerWidget {
     final news = ref.watch(newsProvider);
     final data = news.valueOrNull;
     final inbox = ref.watch(inboxProvider);
+    final mentions = ref.watch(mentionsProvider);
 
     Widget body;
     if (data == null) {
       body = const Center(child: CircularProgressIndicator(color: _red));
-    } else if (data.items.isEmpty && inbox.isEmpty) {
+    } else if (data.items.isEmpty && inbox.isEmpty && mentions.isEmpty) {
       body = RefreshIndicator(
         onRefresh: () async {
           await ref.refresh(newsProvider.future);
@@ -138,9 +147,9 @@ class NewsScreen extends ConsumerWidget {
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 32),
             child: Text(
-              'No hay capítulos nuevos.\n\n'
+              'No hay novedades.\n\n'
               'Aquí aparecen los capítulos que se añaden a las series que ya tienes '
-              'y que aún no has visto.',
+              'y que aún no has visto, las veces que te mencionan y las respuestas a tus comentarios.',
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.white54, height: 1.4),
             ),
@@ -154,10 +163,25 @@ class NewsScreen extends ConsumerWidget {
         },
         child: ListView.separated(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: inbox.length + data.items.length,
+          itemCount: mentions.length + inbox.length + data.items.length,
           separatorBuilder: (_, __) =>
               const Divider(height: 1, color: Colors.white10),
-          itemBuilder: (ctx, i) {
+          itemBuilder: (ctx, k) {
+            if (k < mentions.length) {
+              final it = mentions[k];
+              return Dismissible(
+                key: ValueKey('mention:${it.id}'),
+                background: const ColoredBox(color: Colors.black26),
+                onDismissed: (_) =>
+                    ref.read(mentionsProvider.notifier).remove(it.id),
+                child: MentionTile(
+                  api: api,
+                  item: it,
+                  onOpen: () => openMention(context, ref, it),
+                ),
+              );
+            }
+            final i = k - mentions.length;
             if (i < inbox.length) {
               final it = inbox[i];
               return Dismissible(
@@ -192,13 +216,16 @@ class NewsScreen extends ConsumerWidget {
         backgroundColor: _bg,
         title: const Text('Novedades'),
         actions: [
-          if ((data?.unread ?? 0) > 0 || ref.watch(inboxUnreadProvider) > 0)
+          if ((data?.unread ?? 0) > 0 ||
+              ref.watch(inboxUnreadProvider) > 0 ||
+              ref.watch(mentionsUnreadProvider) > 0)
             IconButton(
                 icon: const Icon(Icons.done_all),
                 tooltip: 'Marcar todo como leído',
                 onPressed: () {
                   Sfx.play(Snd.marcarVisto, force: true);
                   ref.read(inboxProvider.notifier).markAllRead();
+                  ref.read(mentionsProvider.notifier).markAllRead();
                   _readAll(context, ref, api);
                 }),
         ],

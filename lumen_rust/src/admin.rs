@@ -42,6 +42,7 @@ fn addresses(port: u16) -> Vec<String> {
 fn snapshot(app: &App) -> Value {
     let db = app.db.lock().unwrap();
     let requests = metadata::list_requests(app, &db);
+    let upcoming = upcoming::items(app, &db, true);
     let c = app.catalog.read().unwrap();
     let connected = app.hub.lock().unwrap().connected();
     let u = app.updates.lock().unwrap();
@@ -101,7 +102,7 @@ fn snapshot(app: &App) -> Value {
         *counts.entry(string(u).into()).or_default() += 1;
     }
     let devices=entries(&db.docs["tokens"]).map(|(t,n)|json!({"token":t,"name":n,"alias":db.docs["device_names"][t],"connected":connected.contains(t),"info":db.docs["device_info"][t]})).collect::<Vec<_>>();
-    json!({"addresses":addresses(app.port),"avatars":profiles::avatars(&app.avatars).into_iter().map(|v|v.2).collect::<Vec<_>>(),"books":assets::books(&app.data.join("audiobooks")),"pin":db.pin,"open":app.open.load(Ordering::Relaxed),"devices":devices,"items":items,"episodes":episodes,"profiles":profiles,"users":users,"profileDevices":counts,"requests":requests["items"],"count":c.videos.len(),"ffmpeg":app.has_ffmpeg,"update":u.current.as_ref().map(|a|&a.info),"updateSkipped":u.skipped})
+    json!({"addresses":addresses(app.port),"avatars":profiles::avatars(&app.avatars).into_iter().map(|v|v.2).collect::<Vec<_>>(),"books":assets::books(&app.data.join("audiobooks")),"pin":db.pin,"open":app.open.load(Ordering::Relaxed),"devices":devices,"items":items,"episodes":episodes,"profiles":profiles,"users":users,"profileDevices":counts,"requests":requests["items"],"upcoming":upcoming,"count":c.videos.len(),"ffmpeg":app.has_ffmpeg,"update":u.current.as_ref().map(|a|&a.info),"updateSkipped":u.skipped})
 }
 pub(crate) async fn command(app: &Shared, op: &str, b: &Value) -> Result<Value, Error> {
     let id = string(&b["id"]);
@@ -205,6 +206,7 @@ pub(crate) async fn command(app: &Shared, op: &str, b: &Value) -> Result<Value, 
                     };
                     remove(&mut db.docs["requests"]["items"], &k);
                     db.save("requests")?;
+                    comments::purge(&mut db, "t", &k)?;
                 }
                 "deleteUser" => {
                     profiles::purge(&mut db, &string(&b["username"]).to_lowercase())?;
@@ -266,7 +268,7 @@ pub(crate) async fn command(app: &Shared, op: &str, b: &Value) -> Result<Value, 
         }
         "art" => {
             let kind = string(&b["kind"]);
-            if !matches!(kind, "poster" | "backdrop") {
+            if !matches!(kind, "poster" | "backdrop" | "logo") {
                 return Err(missing());
             }
             {
@@ -275,14 +277,44 @@ pub(crate) async fn command(app: &Shared, op: &str, b: &Value) -> Result<Value, 
                     return Err(missing());
                 }
             }
-            let path = PathBuf::from(string(&b["path"]));
-            let dest = app.data.join("art").join(format!("{id}_{kind}.jpg"));
-            let backdrop = kind == "backdrop";
-            tokio::task::spawn_blocking(move || images::artwork(&path, &dest, backdrop))
+            let logo = kind == "logo";
+            let dest = app.data.join("art").join(format!(
+                "{id}_{kind}.{}",
+                if logo { "png" } else { "jpg" }
+            ));
+            // `remove` only applies to logos: posters and backdrops are reset instead.
+            let removing = logo && b["remove"] == true;
+            if removing {
+                let _ = std::fs::remove_file(&dest);
+            } else {
+                let path = PathBuf::from(string(&b["path"]));
+                let backdrop = kind == "backdrop";
+                tokio::task::spawn_blocking(move || {
+                    if logo {
+                        images::logo(&path, &dest)
+                    } else {
+                        images::artwork(&path, &dest, backdrop)
+                    }
+                })
                 .await
                 .map_err(|_| err(500, "Error al leer la imagen"))??;
+            }
+            let color = if kind == "poster" {
+                metadata::poster_color(app, id).await
+            } else {
+                None
+            };
             let mut db = app.db.lock().unwrap();
-            db.docs["profiles"][id][format!("{kind}V")] = json!(now());
+            let profile = &mut db.docs["profiles"][id];
+            profile[format!("{kind}V")] = if removing { Value::Null } else { json!(now()) };
+            if kind == "poster" {
+                profile["color"] = json!(color);
+            }
+            if logo {
+                // A hand-picked (or removed) logo is never replaced by TMDB's.
+                profile["logoManual"] = json!(true);
+                profile["logoAt"] = json!(now());
+            }
             db.save("profiles")?;
             app.notify("library");
         }
@@ -313,6 +345,12 @@ pub(crate) async fn command(app: &Shared, op: &str, b: &Value) -> Result<Value, 
             }
             return Ok(json!(count));
         }
+        "upcomingAdd" => return upcoming::add(app, b).await,
+        "upcomingEdit" => upcoming::edit(app, b).await?,
+        "upcomingDelete" => upcoming::delete(app, b)?,
+        "upcomingPoster" => upcoming::poster(app, b).await?,
+        "upcomingSuggest" => return upcoming::suggest(app).await,
+        "upcomingRefresh" => upcoming::refresh(app).await,
         "scrape" => app.scrape(),
         "libraryChanged" => app.notify("library"),
         "fulfill" => return fulfill(app, b).await,
@@ -339,65 +377,138 @@ fn safe_name(s: &str) -> String {
         s.into()
     }
 }
+/// Serie que ya está en la biblioteca, con lo necesario para añadirle capítulos.
+struct Existing {
+    id: String,
+    show: crate::catalog::Show,
+    /// Id de TMDB de su ficha, si está identificada.
+    tmdb: Option<i64>,
+    /// Título de su ficha (o el de la carpeta) y año, para nombrar los archivos nuevos.
+    title: String,
+    year: Option<i64>,
+    /// Temporada, capítulo y ruta de cada capítulo que ya tiene.
+    eps: Vec<(i64, i64, PathBuf)>,
+}
+/// Añade archivos a la biblioteca.
+///
+/// - Película: `{tmdbId, path, move}`; hace falta la petición de esa película.
+/// - Serie: `{episodes:[{season,episode,path}], move}` más una de estas dos cosas:
+///   `id` (la serie ya está en la biblioteca: se añaden capítulos o temporadas desde su ficha,
+///   sin petición) o `tmdbId` (la petición de la serie, o la serie ya identificada con ese id).
+///
+/// Los capítulos nuevos quedan junto a los que la serie ya tiene (misma carpeta y misma
+/// subcarpeta de temporada) para que el escaneo los agrupe en la misma serie; los que ya
+/// existen se omiten y se avisa de ello.
 async fn fulfill(app: &Shared, b: &Value) -> Result<Value, Error> {
-    let tmdb = b["tmdbId"].as_i64().ok_or_else(missing)?;
     let tv = b["episodes"].is_array();
-    let k = if tv {
-        format!("tv{tmdb}")
-    } else {
-        tmdb.to_string()
-    };
-    let req = app.db.lock().unwrap().docs["requests"]["items"][k].clone();
-    if !req.is_object() {
+    let tmdb_arg = b["tmdbId"].as_i64();
+    let show_id = string(&b["id"]);
+    if !tv && tmdb_arg.is_none() {
         return Err(missing());
     }
-    let title = safe_name(string(&req["title"]));
-    let base = req["year"]
-        .as_i64()
+    if tv && show_id.is_empty() && tmdb_arg.is_none() {
+        return Err(missing());
+    }
+    let existing = if tv {
+        let db = app.db.lock().unwrap();
+        let c = app.catalog.read().unwrap();
+        c.shows
+            .iter()
+            .find(|(id, _)| {
+                if show_id.is_empty() {
+                    db.docs["profiles"][id.as_str()]["tmdbId"].as_i64() == tmdb_arg
+                } else {
+                    id.as_str() == show_id
+                }
+            })
+            .map(|(id, s)| {
+                let profile = &db.docs["profiles"][id.as_str()];
+                Existing {
+                    id: id.clone(),
+                    show: s.clone(),
+                    tmdb: profile["tmdbId"].as_i64(),
+                    title: profile["title"]
+                        .as_str()
+                        .filter(|t| !t.trim().is_empty())
+                        .unwrap_or(&s.name)
+                        .to_owned(),
+                    year: profile["year"].as_i64().or(s.year),
+                    eps: s
+                        .episodes
+                        .iter()
+                        .map(|i| (c.videos[i].season, c.videos[i].episode, c.videos[i].path.clone()))
+                        .collect(),
+                }
+            })
+    } else {
+        None
+    };
+    // Una serie ya presente no necesita petición; una película o una serie nueva, sí.
+    let req = match tmdb_arg {
+        Some(t) => {
+            let k = if tv { format!("tv{t}") } else { t.to_string() };
+            app.db.lock().unwrap().docs["requests"]["items"][k.as_str()].clone()
+        }
+        None => Value::Null,
+    };
+    let (title, year, tmdb) = if let Some(x) = &existing {
+        (safe_name(&x.title), x.year, x.tmdb.or(tmdb_arg))
+    } else if req.is_object() {
+        (safe_name(string(&req["title"])), req["year"].as_i64(), tmdb_arg)
+    } else {
+        return Err(missing());
+    };
+    let base = year
         .map(|y| format!("{title} ({y})"))
         .unwrap_or(title.clone());
     let mut show_dir = app.root.join(&base);
-    let mut existing = std::collections::HashSet::new();
     let mut seasons = BTreeMap::new();
-    if tv {
-        let db = app.db.lock().unwrap();
-        let c = app.catalog.read().unwrap();
-        if let Some((_, s)) = c
-            .shows
-            .iter()
-            .find(|(id, _)| db.docs["profiles"][id]["tmdbId"] == tmdb)
-        {
-            for id in &s.episodes {
-                let v = &c.videos[id];
-                existing.insert((v.season, v.episode));
-                if let Some(dir) = v.path.parent()
-                    && dir != app.root
-                {
-                    let last = dir
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_lowercase();
-                    if last.starts_with("temporada")
-                        || last.starts_with("season")
-                        || last == "especiales"
-                    {
-                        show_dir = dir.parent().unwrap_or(&app.root).to_owned();
-                        seasons.insert(v.season, dir.to_owned());
-                    } else {
-                        show_dir = dir.to_owned();
-                    }
+    let mut have = std::collections::HashSet::new();
+    let mut found = false;
+    let mut loose = false;
+    if let Some(x) = &existing {
+        for (season, episode, path) in &x.eps {
+            have.insert((*season, *episode));
+            let Some(dir) = path.parent() else { continue };
+            if dir == app.root {
+                // Capítulos sueltos en la raíz: la serie se deduce del nombre del archivo.
+                loose = true;
+                continue;
+            }
+            let last = dir.file_name().unwrap_or_default().to_string_lossy();
+            if crate::catalog::is_season_dir(&last) {
+                if !found {
+                    show_dir = dir.parent().unwrap_or(&app.root).to_owned();
+                    found = true;
                 }
+                seasons.entry(*season).or_insert_with(|| dir.to_owned());
+            } else if !found {
+                show_dir = dir.to_owned();
+                found = true;
             }
         }
     }
+    // Si todos los capítulos están sueltos en la raíz, los nuevos también, con el mismo
+    // nombre de serie (y año) que ya tienen para que sigan siendo la misma serie.
+    let loose_prefix = match (&existing, loose && !found) {
+        (Some(x), true) => Some(safe_name(&match x.show.year {
+            Some(y) => format!("{} ({y})", x.show.name),
+            None => x.show.name.clone(),
+        })),
+        _ => None,
+    };
     let input = if tv {
         b["episodes"].as_array().cloned().unwrap_or_default()
     } else {
         vec![json!({"path":b["path"]})]
     };
+    if input.is_empty() {
+        return Err(err(400, "No elegiste ningún capítulo."));
+    }
+    // Todo se comprueba antes de tocar un solo archivo.
     let mut plan = vec![];
     let mut seen = std::collections::HashSet::new();
+    let mut skipped = vec![];
     for e in input {
         let src = PathBuf::from(string(&e["path"]));
         if !src.is_file() || !mime(&src).is_some_and(|m| m.starts_with("video/")) {
@@ -410,28 +521,43 @@ async fn fulfill(app: &Shared, b: &Value) -> Result<Value, Error> {
             if !(0..=99).contains(&s) || !(1..=999).contains(&n) || !seen.insert((s, n)) {
                 return Err(err(400, "Temporada o episodio inválido o duplicado."));
             }
-            if existing.contains(&(s, n)) {
+            if have.contains(&(s, n)) {
+                skipped.push(format!("T{s}·E{n:02}"));
                 continue;
             }
-            let dir = seasons.get(&s).cloned().unwrap_or_else(|| {
-                show_dir.join(if s == 0 {
-                    "Especiales".into()
-                } else {
-                    format!("Temporada {s:02}")
-                })
-            });
-            dir.join(format!("{title} S{s:02}E{n:02}.{ext}"))
+            let name = format!("{} S{s:02}E{n:02}.{ext}", loose_prefix.as_deref().unwrap_or(&title));
+            if loose_prefix.is_some() {
+                app.root.join(name)
+            } else {
+                let dir = seasons.get(&s).cloned().unwrap_or_else(|| {
+                    show_dir.join(if s == 0 {
+                        "Especiales".into()
+                    } else {
+                        format!("Temporada {s:02}")
+                    })
+                });
+                dir.join(name)
+            }
         } else {
             app.root.join(format!("{base}.{ext}"))
         };
-        if !dest.exists() {
+        if dest.exists() {
+            skipped.push(base_name(&dest));
+        } else {
             plan.push((src, dest));
         }
     }
     if plan.is_empty() {
         return Err(err(
             409,
-            "Los archivos ya existen o no se seleccionaron capítulos.",
+            &if skipped.is_empty() {
+                "No se seleccionaron capítulos.".to_owned()
+            } else {
+                format!(
+                    "Esos archivos ya están en la biblioteca ({}).",
+                    skipped.join(", ")
+                )
+            },
         ));
     }
     let first = plan[0].1.clone();
@@ -473,23 +599,42 @@ async fn fulfill(app: &Shared, b: &Value) -> Result<Value, Error> {
     .await
     .map_err(|_| err(500, "Error al importar"))??;
     app.scan().await?;
-    let id = store::id(&first.to_string_lossy());
-    let result = metadata::edit(
-        app,
-        &id,
-        "POST",
-        &["match"],
-        &json!({"tmdbId":tmdb,"type":if tv{"tv"}else{"movie"}}),
-        "",
-    )
-    .await;
-    let msg = if result.is_ok() {
-        format!("Se añadieron {count} archivos de {title}.")
-    } else {
-        format!(
-            "Se añadieron {count} archivos de {title}, pero no se pudo enlazar la ficha de TMDB."
-        )
+    // Se enlaza con TMDB solo lo que aún no tiene ficha: una serie que ya estaba
+    // identificada conserva sus datos (y lo que se haya editado a mano).
+    let linked = match (tmdb, existing.as_ref().is_some_and(|x| x.tmdb.is_some())) {
+        (Some(t), false) => {
+            let id = match &existing {
+                Some(x) => x.id.clone(),
+                None => store::id(&first.to_string_lossy()),
+            };
+            Some(
+                metadata::edit(
+                    app,
+                    &id,
+                    "POST",
+                    &["match"],
+                    &json!({"tmdbId":t,"type":if tv{"tv"}else{"movie"}}),
+                    "",
+                )
+                .await
+                .is_ok(),
+            )
+        }
+        _ => None,
     };
+    let noun = if tv { "capítulo" } else { "archivo" };
+    let mut msg = format!(
+        "Se añadieron {count} {noun}{} de {title}{}",
+        if count == 1 { "" } else { "s" },
+        if linked == Some(false) {
+            ", pero no se pudo enlazar la ficha de TMDB."
+        } else {
+            "."
+        }
+    );
+    if !skipped.is_empty() {
+        msg = format!("{msg} Ya existían y se omitieron: {}.", skipped.join(", "));
+    }
     if kept_sources.is_empty() {
         Ok(json!(msg))
     } else {
@@ -502,4 +647,10 @@ async fn fulfill(app: &Shared, b: &Value) -> Result<Value, Error> {
             "{msg} Estos originales permanecen en su ubicación: {paths}"
         )))
     }
+}
+fn base_name(p: &std::path::Path) -> String {
+    p.file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }

@@ -37,6 +37,13 @@ public final class BookAudioService extends Service {
     private Bitmap art;
     private String error;
     private boolean foreground;
+    private float speed=1f;
+    private long sleepAt=0;
+    private int sleepChapter=-1;
+    private final Runnable sleepTimer = () -> {
+        sleepAt=0;
+        if(player!=null){player.pause();save();publish();}
+    };
     private final Runnable releaseIdle = () -> {
         if (player != null && (!player.getPlayWhenReady() || player.getPlaybackState()==Player.STATE_ENDED))
             stopSelf();
@@ -129,7 +136,7 @@ public final class BookAudioService extends Service {
         String action=intent==null?null:intent.getAction();
         if("open".equals(action) && pending!=null){
             Map<String,Object> next=pending; pending=null;
-            save(); releasePlayer(); book=next; art=null; error=null;
+            save(); releasePlayer(); clearSleep(); book=next; art=null; error=null;
             foreground=false;
             postNotification();
             MethodChannel.Result reply=opening;opening=null;
@@ -158,6 +165,9 @@ public final class BookAudioService extends Service {
         p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(),true);
         p.setHandleAudioBecomingNoisy(true);
+        Object sp=book.get("speed");
+        speed=sp instanceof Number?Math.max(0.5f,Math.min(3f,((Number)sp).floatValue())):1f;
+        p.setPlaybackSpeed(speed);
         p.setWakeMode(C.WAKE_MODE_NETWORK);
         int index=((Number)book.get("index")).intValue();
         long position=0;
@@ -174,6 +184,14 @@ public final class BookAudioService extends Service {
         p.addListener(new Player.Listener(){
             @Override public void onPlayerError(PlaybackException e){
                 if(player==p)error="No se pudo reproducir la pista. Comprueba la conexión o la descarga.";
+            }
+            @Override public void onMediaItemTransition(MediaItem item,int reason){
+                if(player!=p || sleepChapter<0)return;
+                int target=sleepChapter; sleepChapter=-1;
+                if(reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && p.getCurrentMediaItemIndex()!=target){
+                    p.pause();
+                    save();publish();
+                }
             }
             @Override public void onEvents(Player sender,Player.Events events) {
                 if(player!=sender)return;
@@ -196,7 +214,7 @@ public final class BookAudioService extends Service {
 
     private void command(String action,long value) {
         ExoPlayer p=player;
-        if("stop".equals(action)){save();releasePlayer();stopForeground(true);stopSelf();return;}
+        if("stop".equals(action)){clearSleep();save();releasePlayer();stopForeground(true);stopSelf();return;}
         if(p==null)return;
         switch(action){
             case "play":
@@ -204,10 +222,21 @@ public final class BookAudioService extends Service {
                 if(p.getPlayerError()!=null){error=null;p.prepare();}
                 p.play();break;
             case "pause": p.pause();break;
-            case "previous": if(p.hasPreviousMediaItem())p.seekToPreviousMediaItem();else p.seekTo(0);break;
-            case "next": if(p.hasNextMediaItem())p.seekToNextMediaItem();break;
+            case "speed":
+                speed=Math.max(0.5f,Math.min(3f,value/100f));
+                p.setPlaybackSpeed(speed);break;
+            case "sleep":
+                clearSleep();
+                if(value>0){
+                    sleepAt=SystemClock.elapsedRealtime()+value*60000L;
+                    handler.postDelayed(sleepTimer,value*60000L);
+                } else if(value<0) sleepChapter=p.getCurrentMediaItemIndex();
+                break;
+            case "previous": sleepChapter=-1; if(p.hasPreviousMediaItem())p.seekToPreviousMediaItem();else p.seekTo(0);break;
+            case "next": sleepChapter=-1; if(p.hasNextMediaItem())p.seekToNextMediaItem();break;
             case "jump":
                 if(value<0 || value>=ids.size())return;
+                sleepChapter=-1;
                 p.seekTo((int)value,0); if(p.getPlayerError()!=null){error=null;p.prepare();}p.play();break;
             case "relative": value=p.getCurrentPosition()+value;
             case "seek":
@@ -236,9 +265,16 @@ public final class BookAudioService extends Service {
         out.put("active",true);
         out.put("local",book.get("local"));
         out.put("revision",book.get("revision"));
+        out.put("speed",(double)speed);
+        out.put("sleep",sleepChapter>=0?-1L:sleepAt>0?Math.max(1L,sleepAt-SystemClock.elapsedRealtime()):0L);
         out.put("playing",player.getPlayWhenReady() && error==null && player.getPlaybackState()!=Player.STATE_ENDED);
         if(error!=null)out.put("error",error);
         return out;
+    }
+
+    private void clearSleep(){
+        handler.removeCallbacks(sleepTimer);
+        sleepAt=0;sleepChapter=-1;
     }
 
     private String chapter(){
@@ -265,7 +301,7 @@ public final class BookAudioService extends Service {
             PlaybackState.STATE_STOPPED:player.isPlaying()?PlaybackState.STATE_PLAYING:
             player.getPlayWhenReady() && player.getPlaybackState()==Player.STATE_BUFFERING?PlaybackState.STATE_BUFFERING:PlaybackState.STATE_PAUSED;
         session.setPlaybackState(new PlaybackState.Builder().setActions(actions)
-            .setState(state,player.getCurrentPosition(),player.isPlaying()?1f:0f).build());
+            .setState(state,player.getCurrentPosition(),player.isPlaying()?speed:0f).build());
         postNotification();
     }
     private PendingIntent contentIntent() {
@@ -309,6 +345,16 @@ public final class BookAudioService extends Service {
         save();releasePlayer();handler.removeCallbacksAndMessages(null);covers.shutdownNow();
         session.release();stopForeground(true);if(current==this)current=null;super.onDestroy();
     }
-    @Override public void onTaskRemoved(Intent rootIntent){save();super.onTaskRemoved(rootIntent);}
+    @Override public void onTaskRemoved(Intent rootIntent){
+    save();
+    ExoPlayer p = player;
+    // Si no está sonando, al cerrar la app se retira la notificación.
+    if (p == null || !p.getPlayWhenReady() || p.getPlaybackState() == Player.STATE_ENDED) {
+        releasePlayer();
+        stopForeground(true);
+        stopSelf();
+    }
+    super.onTaskRemoved(rootIntent);
+}
     @Override public IBinder onBind(Intent intent){return null;}
 }

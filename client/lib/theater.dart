@@ -8,6 +8,8 @@ import 'package:shared/shared.dart';
 
 import 'age_rating.dart';
 import 'audiobooks.dart';
+import 'backdrop_palette.dart';
+import 'comments.dart';
 import 'package:shared/audiobook.dart';
 import 'api.dart';
 import 'core.dart';
@@ -20,6 +22,7 @@ import 'remote.dart';
 import 'progress_sync.dart';
 import 'tv.dart';
 import 'sounds.dart';
+import 'upcoming.dart';
 
 // ===========================================================================
 //  Modo teatro: biblioteca con carátulas, estilo Netflix, y perfiles tipo Plex.
@@ -1166,6 +1169,19 @@ class _TheaterScreenState extends ConsumerState<TheaterScreen> {
     final recent = [...entries]..sort((a, b) => b.addedMs.compareTo(a.addedMs));
     add('Agregados recientemente', recent.take(20).toList(), newBadge: true);
 
+    // Próximamente: estrenos con fecha que el dueño agrega en el servidor.
+    final upcoming = ref.watch(upcomingProvider).valueOrNull ?? const [];
+    if (upcoming.isNotEmpty) {
+      final sf = _shelfFocus.putIfAbsent('lumen:upcoming', ShelfFocus.new);
+      order.add((f: sf, count: upcoming.length, trailing: false));
+      rows.add(_CatalogShelf(
+          title: 'Próximamente',
+          count: upcoming.length,
+          focus: sf,
+          card: (i, w, node) => UpcomingCard(
+              api: api, item: upcoming[i], width: w, focusNode: node)));
+    }
+
     if (books.isNotEmpty) {
       final sf = _shelfFocus.putIfAbsent('lumen:audiobooks', ShelfFocus.new);
       order.add((f: sf, count: books.length, trailing: false));
@@ -1577,6 +1593,101 @@ const Widget _topVignette = DecoratedBox(
             stops: [0.0, 0.28],
             colors: [Color(0x99000000), Color(0x00000000)])));
 
+/// Fondo degradado de las fichas (como Plex): dos colores dominantes de la portada horizontal,
+/// en diagonal. Se les baja la luminosidad y se modera la saturación para que el texto blanco
+/// se lea siempre; un tono casi gris queda casi neutro.
+const double _tintMaxLight =
+    0.27; // luminosidad con saturación máxima (sube = más claro)
+const double _tintMinLight = 0.11; // luminosidad con un tono casi gris
+Color _tintColor(Color c) {
+  final h = HSLColor.fromColor(c);
+  final sat = (h.saturation * 0.9).clamp(0.0, 0.65).toDouble();
+  final light = _tintMinLight + (_tintMaxLight - _tintMinLight) * (sat / 0.65);
+  return h.withSaturation(sat).withLightness(light).toColor();
+}
+
+/// Color de portada del servidor ("#rrggbb"): solo se usa mientras se calculan los dos de la
+/// portada horizontal, o si no se pueden calcular.
+Color _tintBg(String? hex) {
+  final m = hex == null
+      ? null
+      : RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(hex.trim());
+  if (m == null) return _bg;
+  return _tintColor(Color(0xFF000000 | int.parse(m.group(1)!, radix: 16)));
+}
+
+BoxDecoration _ficheDecoration(List<Color>? pal, String? hex) {
+  final List<Color> cs;
+  if (pal != null && pal.length >= 2) {
+    cs = [_tintColor(pal[0]), _tintColor(pal[1])];
+  } else {
+    final c = _tintBg(hex);
+    cs = [c, c];
+  }
+  // Siempre dos colores: así AnimatedContainer puede fundir del liso al degradado.
+  return BoxDecoration(
+      gradient: LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight, colors: cs));
+}
+
+/// Fondo de una ficha: degradado de los 2 colores dominantes de [url] (la portada horizontal).
+/// Aparece con un fundido cuando termina de calcularse.
+class _FicheBackground extends ConsumerWidget {
+  const _FicheBackground({required this.url, this.hex, required this.child});
+  final String? url, hex;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pal = url == null
+        ? null
+        : ref.watch(backdropPaletteProvider(url!)).valueOrNull;
+    return AnimatedContainer(
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeOut,
+        decoration: _ficheDecoration(pal, hex),
+        child: child);
+  }
+}
+
+/// Fondo degradado en móvil/tablet; en TV se queda el fondo liso de siempre.
+Widget _ficheBg(bool tv, String? url, String? hex, Widget child) =>
+    tv ? child : _FicheBackground(url: url, hex: hex, child: child);
+
+/// Difumina la imagen de la cabecera hacia abajo dejando ver el degradado de detrás
+/// (mismo recorrido que [_bottomFade], pero con transparencia en vez de un color fijo).
+Widget _fadeImageOut(Widget image) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (r) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            // Llega a transparente un poco ANTES del borde: si no, la última fila de píxeles
+            // de la imagen queda apenas visible y dibuja una línea fina al final de la portada.
+            stops: [
+              0.30,
+              0.45,
+              0.58,
+              0.70,
+              0.81,
+              0.90,
+              0.96,
+              1.0
+            ],
+            colors: [
+              Color(0xFFFFFFFF),
+              Color(0xDBFFFFFF),
+              Color(0xAAFFFFFF),
+              Color(0x73FFFFFF),
+              Color(0x3BFFFFFF),
+              Color(0x14FFFFFF),
+              Color(0x00FFFFFF),
+              Color(0x00FFFFFF)
+            ]).createShader(r),
+    // 3 px de margen abajo: el borde inferior de la máscara cae en una fracción de píxel y su
+    // última fila queda cubierta solo en parte; si ahí hubiera imagen se vería como una línea
+    // fina. Con el margen, esa fila está vacía.
+    child: Padding(padding: const EdgeInsets.only(bottom: 3), child: image));
+
 /// Fundido inferior muy gradual hasta el color de fondo (sin línea al terminar).
 const Widget _bottomFade = DecoratedBox(
     decoration: BoxDecoration(
@@ -1603,74 +1714,152 @@ const Widget _bottomFade = DecoratedBox(
     ])));
 
 /// Cabecera de una ficha: imagen grande, fundido y, abajo, etiqueta + título.
-class _DetailHeader extends ConsumerWidget {
+/// En móvil/tablet tiene efecto parallax al deslizar la ficha: la portada sube más despacio
+/// que el contenido (título, etiquetas y el resto de la ficha se mueven juntos, como una sola
+/// pieza) y se agranda al tirar hacia abajo.
+class _DetailHeader extends ConsumerStatefulWidget {
   const _DetailHeader(
       {required this.api,
       required this.url,
       required this.title,
-      this.eyebrow});
+      this.eyebrow,
+      this.logoUrl,
+      this.blend = false});
   final Api api;
   final String url, title;
   final String? eyebrow;
 
+  /// Logo del título (PNG transparente). Si es null o no carga, se escribe el título.
+  final String? logoUrl;
+
+  /// La ficha tiene fondo degradado (ver [_FicheBackground]): la imagen se difumina hacia
+  /// abajo dejándolo ver, en vez de fundirse a un color fijo.
+  final bool blend;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DetailHeader> createState() => _DetailHeaderState();
+}
+
+class _DetailHeaderState extends ConsumerState<_DetailHeader> {
+  /// Cuánto de lo que se desliza se "pierde" en la portada (0 = se mueve con la lista,
+  /// 1 = queda fija). Con 0.5 la portada sube a la mitad de velocidad.
+  static const _imageDrag = 0.5;
+
+  ScrollPosition? _pos;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pos = Scrollable.maybeOf(context)?.position;
+  }
+
+  /// Desplazamiento actual de la lista (negativo = tirando hacia abajo al inicio).
+  double get _scroll {
+    final p = _pos;
+    return (p != null && p.hasPixels) ? p.pixels : 0.0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final api = widget.api, title = widget.title;
     final size = MediaQuery.of(context).size;
     double h = (size.width * 0.74).clamp(290.0, 450.0);
     // En TV (pantalla apaisada) la cabecera es más baja: así el botón Reproducir queda a la vista.
     final tv = ref.watch(tvModeProvider);
     if (tv) h = math.min(h, size.height * 0.42);
+    // Parallax solo con el dedo (en TV la ficha no se desliza así).
+    final parallax = !tv && _pos != null;
+    final Listenable scroll = _pos ?? const AlwaysStoppedAnimation<double>(0);
+    final titleText = Text(title,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+            fontSize: 34,
+            height: 1.05,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.6,
+            shadows: [Shadow(blurRadius: 16, color: Colors.black54)]));
+
+    Widget image = Image.network(widget.url,
+        headers: api.authHeaders,
+        fit: BoxFit.cover,
+        // En TV la cabecera es baja y apaisada: se baja el encuadre para que se vea
+        // más la parte de abajo de la portada (como en Continuar viendo del inicio).
+        alignment: tv ? const Alignment(0, 0.3) : Alignment.topCenter,
+        errorBuilder: (_, __, ___) => const ColoredBox(color: Colors.black26));
+    if (parallax) {
+      // La imagen se desplaza dentro de su caja (recortada): al bajarla la mitad de lo que
+      // sube la lista, parece más lejana. El difuminado va por fuera para no moverse con ella.
+      image = ClipRect(
+          child: AnimatedBuilder(
+              animation: scroll,
+              child: image,
+              builder: (_, child) {
+                final p = _scroll;
+                if (p < 0) {
+                  // Tirando hacia abajo al inicio (iOS / rebote): la portada se agranda.
+                  return Transform.scale(
+                      scale: 1 + (-p / h) * 0.8,
+                      alignment: Alignment.bottomCenter,
+                      child: child);
+                }
+                return Transform.translate(
+                    offset: Offset(0, math.min(p, h) * _imageDrag),
+                    child: child);
+              }));
+    }
+    if (widget.blend) image = _fadeImageOut(image);
+
+    final content =
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (widget.eyebrow != null) ...[
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+              width: 18,
+              height: 2,
+              decoration: BoxDecoration(
+                  color: _red, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(widget.eyebrow!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 2.0,
+                    color: Colors.white70)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+      ],
+      if (widget.logoUrl == null)
+        titleText
+      else
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: size.width * 0.72,
+            maxHeight: 96,
+          ),
+          child: Image.network(widget.logoUrl!,
+              headers: api.authHeaders,
+              fit: BoxFit.contain,
+              alignment: Alignment.centerLeft,
+              semanticLabel: title,
+              frameBuilder: (_, child, frame, sync) => AnimatedOpacity(
+                  opacity: (frame != null || sync) ? 1 : 0,
+                  duration: const Duration(milliseconds: 250),
+                  child: child),
+              errorBuilder: (_, __, ___) => titleText),
+        ),
+    ]);
     return SizedBox(
       height: h,
       child: Stack(fit: StackFit.expand, children: [
-        Image.network(url,
-            headers: api.authHeaders,
-            fit: BoxFit.cover,
-            // En TV la cabecera es baja y apaisada: se baja el encuadre para que se vea
-            // más la parte de abajo de la portada (como en Continuar viendo del inicio).
-            alignment: tv ? const Alignment(0, 0.3) : Alignment.topCenter,
-            errorBuilder: (_, __, ___) =>
-                const ColoredBox(color: Colors.black26)),
+        image,
         _topVignette,
-        _bottomFade,
-        Positioned(
-          left: 20,
-          right: 20,
-          bottom: 10,
-          child:
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (eyebrow != null) ...[
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Container(
-                    width: 18,
-                    height: 2,
-                    decoration: BoxDecoration(
-                        color: _red, borderRadius: BorderRadius.circular(2))),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(eyebrow!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 2.0,
-                          color: Colors.white70)),
-                ),
-              ]),
-              const SizedBox(height: 10),
-            ],
-            Text(title,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                    fontSize: 34,
-                    height: 1.05,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.6,
-                    shadows: [Shadow(blurRadius: 16, color: Colors.black54)])),
-          ]),
-        ),
+        if (!widget.blend) _bottomFade,
+        Positioned(left: 20, right: 20, bottom: 10, child: content),
       ]),
     );
   }
@@ -2654,6 +2843,15 @@ Widget _tvAbout(Api api,
           )));
 }
 
+/// Comentarios al final de la ficha en TV, con el margen y el ancho del resto.
+Widget _tvComments(Api api, CommentScope scope, String key, [String? title]) =>
+    _tvWidth(
+        true,
+        Padding(
+            padding: const EdgeInsets.fromLTRB(56, 28, 56, 0),
+            child: CommentsSection(
+                api: api, scope: scope, itemKey: key, title: title)));
+
 // ---------- detalle de la película ----------
 
 class DetailScreen extends ConsumerWidget {
@@ -2810,6 +3008,7 @@ class DetailScreen extends ConsumerWidget {
                   onPressed: () => _searchTmdb(context, api, v),
                   child: const Text('¿No es esta película? Corregir'))),
       ]),
+      _tvComments(api, CommentScope.movie, v.id, pr.title ?? v.title),
       const SizedBox(height: 56),
     ]);
   }
@@ -2838,7 +3037,10 @@ class DetailScreen extends ConsumerWidget {
           api: api,
           url: v.backdropV > 0 ? api.backdropUrl(v) : api.thumbUrl(v.id),
           title: v.isEpisode ? (v.epTitle ?? v.title) : v.title,
-          eyebrow: eyebrow),
+          eyebrow: eyebrow,
+          // En capítulos se queda el nombre del capítulo (el logo es el de la serie).
+          logoUrl: (!v.isEpisode && !tv && v.logoV > 0) ? api.logoUrl(v) : null,
+          blend: !tv),
       _tvWidth(
           tv,
           Padding(
@@ -2985,6 +3187,13 @@ class DetailScreen extends ConsumerWidget {
             onTap: () => playVideo(context, api, v),
             onLong: () => _options(context, ref, api, v),
             trailing: EpisodeDownloadIcon(video: v)),
+        Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: CommentsSection(
+                api: api,
+                scope: CommentScope.movie,
+                itemKey: v.id,
+                title: pr.title ?? v.title)),
         const SizedBox(height: 36),
       ],
     ]);
@@ -3000,6 +3209,8 @@ class DetailScreen extends ConsumerWidget {
     final hideBack = ref.watch(tvModeProvider) &&
         !_tvShowBack &&
         !(d.valueOrNull?.item.isEpisode ?? false);
+    final tvOn = ref.watch(tvModeProvider);
+    final item = d.valueOrNull?.item;
     return Scaffold(
       backgroundColor: _bg,
       extendBodyBehindAppBar: true,
@@ -3011,11 +3222,22 @@ class DetailScreen extends ConsumerWidget {
               leadingWidth: 60,
               leading: const _GlassBack(),
             ),
-      body: d.when(
-        loading: () =>
-            const Center(child: CircularProgressIndicator(color: _red)),
-        error: (e, _) => Center(child: Text(errText(e))),
-        data: (det) => _body(context, ref, api, det, tmdb),
+      body: _ficheBg(
+        tvOn,
+        item == null
+            ? null
+            : (item.backdropV > 0
+                ? api.backdropUrl(item)
+                : api.thumbUrl(item.id)),
+        item?.color,
+        d.when(
+          loading: () =>
+              const Center(child: CircularProgressIndicator(color: _red)),
+          error: (e, _) => Center(child: Text(errText(e))),
+          data: (det) => CommentFocusHost(
+              thread: 'v:${det.item.id}',
+              child: _body(context, ref, api, det, tmdb)),
+        ),
       ),
     );
   }
@@ -3705,7 +3927,9 @@ class _ShowScreenState extends ConsumerState<ShowScreen> {
               : api.thumbUrl(
                   det.episodes.isEmpty ? s.id : det.episodes.first.id),
           title: s.name,
-          eyebrow: 'SERIE'),
+          eyebrow: 'SERIE',
+          logoUrl: s.logoV > 0 ? api.logoUrl(card) : null,
+          blend: true),
       Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -3929,7 +4153,12 @@ class _ShowScreenState extends ConsumerState<ShowScreen> {
         ],
     ];
 
-    return ListView(controller: _outer, padding: EdgeInsets.zero, children: [
+    // cacheExtent amplio: los comentarios, al final, deben existir para llegar con ▼.
+    return ListView(
+        controller: _outer,
+        padding: EdgeInsets.zero,
+        cacheExtent: 1500,
+        children: [
       _tvHero(
           api,
           s.backdropV > 0
@@ -3980,6 +4209,7 @@ class _ShowScreenState extends ConsumerState<ShowScreen> {
                   onPressed: () => _searchTmdb(context, api, card),
                   child: const Text('¿No es esta serie? Corregir'))),
       ]),
+      _tvComments(api, CommentScope.series, det.show.id, det.show.name),
       const SizedBox(height: 56),
     ]);
   }
@@ -4053,9 +4283,23 @@ class _ShowScreenState extends ConsumerState<ShowScreen> {
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemCount: rows.length + 2,
+      // Al cambiar de temporada la sección de comentarios cambia de posición, pero se
+      // conserva (con lo que se estuviera escribiendo).
+      findChildIndexCallback: (k) =>
+          k == const ValueKey('show-comments') ? rows.length + 1 : null,
       itemBuilder: (ctx, i) {
         if (i == 0) return top;
-        if (i == rows.length + 1) return const SizedBox(height: 32);
+        if (i == rows.length + 1) {
+          // De la serie completa, no de cada capítulo.
+          return Padding(
+              key: const ValueKey('show-comments'),
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+              child: CommentsSection(
+                  api: api,
+                  scope: CommentScope.series,
+                  itemKey: det.show.id,
+                  title: det.show.name));
+        }
         final r = rows[i - 1];
         if (r is int) {
           final eps = bySeason[r] ?? const <VideoItem>[];
@@ -4098,6 +4342,13 @@ class _ShowScreenState extends ConsumerState<ShowScreen> {
     final tmdb = ref.watch(serverInfoProvider).valueOrNull?.tmdb ?? false;
     final tvMode = ref.watch(tvModeProvider);
     final hideBack = tvMode && !_tvShowBack;
+    final sh = d.valueOrNull;
+    final shUrl = sh == null
+        ? null
+        : (sh.show.backdropV > 0
+            ? api.backdropUrl(sh.show.toCard())
+            : api.thumbUrl(
+                sh.episodes.isEmpty ? sh.show.id : sh.episodes.first.id));
     return PopScope(
         // En TV, estando abajo, Atrás primero sube al cartel (ver _backToTop).
         canPop: !(tvMode && _scrolled),
@@ -4115,14 +4366,22 @@ class _ShowScreenState extends ConsumerState<ShowScreen> {
                   leadingWidth: 60,
                   leading: const _GlassBack(),
                 ),
-          body: _tvGroup(
+          body: _ficheBg(
             tvMode,
-            _policy,
-            d.when(
-              loading: () =>
-                  const Center(child: CircularProgressIndicator(color: _red)),
-              error: (e, _) => Center(child: Text(errText(e))),
-              data: (det) => _body(api, det, tmdb),
+            shUrl,
+            sh?.show.color,
+            _tvGroup(
+              tvMode,
+              _policy,
+              d.when(
+                loading: () =>
+                    const Center(child: CircularProgressIndicator(color: _red)),
+                error: (e, _) => Center(child: Text(errText(e))),
+                data: (det) => CommentFocusHost(
+                    thread: 's:${det.show.id}',
+                    controller: tvMode ? _outer : null,
+                    child: _body(api, det, tmdb)),
+              ),
             ),
           ),
         ));

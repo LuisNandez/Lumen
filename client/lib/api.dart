@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:shared/shared.dart';
 import 'package:shared/audiobook.dart';
+import 'package:shared/upcoming.dart';
 
 class UnauthorizedException implements Exception {}
 
@@ -225,6 +226,90 @@ class Api {
       ((await _client.get('/api/shows/$id', cancelToken: cancel)).data as Map)
           .cast<String, dynamic>();
 
+  // ---------- Próximamente (estrenos con fecha) ----------
+
+  /// Estrenos que publica el servidor, el más cercano primero (`GET /api/upcoming`).
+  Future<List<UpcomingItem>> upcoming() async {
+    final r = await _client.get('/api/upcoming');
+    return [
+      for (final e in (r.data['items'] as List))
+        UpcomingItem.fromJson((e as Map).cast<String, dynamic>())
+    ];
+  }
+
+  /// Póster propio de un estreno (el que subió el dueño; se pide con [authHeaders]).
+  String upcomingPosterUrl(UpcomingItem u) =>
+      '${_normalize(host)}/api/upcoming/${u.key}/poster?v=${u.posterV}';
+
+  // ---------- Comentarios ----------
+  // [scope]: `u` próximamente, `v` película, `s` serie, `t` petición, `b` audiolibro.
+  // Devuelven el JSON tal cual; `comments.dart` lo convierte en modelos.
+
+  Map<String, dynamic> _map(Response r) =>
+      (r.data as Map).cast<String, dynamic>();
+
+  String _comments(String scope, String key) => '/api/comments/$scope/$key';
+
+  /// `{items: [...], me: <perfil>}` con todos los comentarios del elemento [key].
+  Future<Map<String, dynamic>> comments(String scope, String key) async =>
+      _map(await _client.get(_comments(scope, key)));
+
+  /// Publica un comentario; con [parent] es una respuesta. [title] es el título de la ficha:
+  /// el servidor lo guarda en el aviso de quien sea mencionado con `@Nombre` / `@todos`.
+  Future<Map<String, dynamic>> postComment(
+          String scope, String key, String text,
+          {String? parent, String? title}) async =>
+      _map(await _client.post(_comments(scope, key), data: {
+        'text': text,
+        if (parent != null) 'parent': parent,
+        if (title != null && title.isNotEmpty) 'title': title,
+      }));
+
+  /// Edita un comentario propio.
+  Future<Map<String, dynamic>> editComment(
+          String scope, String key, String id, String text,
+          {String? title}) async =>
+      _map(await _client.put('${_comments(scope, key)}/$id', data: {
+        'text': text,
+        if (title != null && title.isNotEmpty) 'title': title,
+      }));
+
+  /// Borra un comentario propio (y sus respuestas).
+  Future<void> deleteComment(String scope, String key, String id) async {
+    await _client.delete('${_comments(scope, key)}/$id');
+  }
+
+  /// Alterna el "me gusta" del perfil activo.
+  Future<Map<String, dynamic>> likeComment(
+          String scope, String key, String id) async =>
+      _map(await _client.post('${_comments(scope, key)}/$id/like'));
+
+  /// Pone una reacción (o la quita si es la misma o [emoji] es null).
+  Future<Map<String, dynamic>> reactComment(
+          String scope, String key, String id, String? emoji) async =>
+      _map(await _client.post('${_comments(scope, key)}/$id/react',
+          data: {'emoji': emoji}));
+
+  // ---------- Menciones (@Nombre, @todos en los comentarios) ----------
+
+  /// Avisos de menciones del perfil actual, los más recientes primero.
+  Future<List<Map<String, dynamic>>> mentions() async => [
+        for (final e in (_map(await _client.get('/api/mentions'))['items']
+                as List? ??
+            const []))
+          (e as Map).cast<String, dynamic>()
+      ];
+
+  /// Marca como leídos los avisos [ids], o todos con [all].
+  Future<void> markMentionsRead({List<String> ids = const [], bool all = false}) async {
+    await _client.post('/api/mentions/read', data: {'ids': ids, 'all': all});
+  }
+
+  /// Quita un aviso de la lista.
+  Future<void> deleteMention(String id) async {
+    await _client.delete('/api/mentions/${Uri.encodeComponent(id)}');
+  }
+
   // ---------- Novedades (capítulos nuevos de series que ya tenías) ----------
 
   /// Novedades del perfil activo (una entrada por serie, la más reciente primero).
@@ -326,6 +411,11 @@ class Api {
       '${_normalize(host)}/api/${v.isShow ? 'shows' : 'videos'}/${v.id}/poster?v=${v.posterV}';
   String backdropUrl(VideoItem v) =>
       '${_normalize(host)}/api/${v.isShow ? 'shows' : 'videos'}/${v.id}/backdrop?v=${v.backdropV}';
+
+  /// Logo del título (PNG transparente con el nombre estilizado). Solo si `v.logoV > 0`.
+  /// En capítulos el servidor devuelve el de su serie.
+  String logoUrl(VideoItem v) =>
+      '${_normalize(host)}/api/${v.isShow ? 'shows' : 'videos'}/${v.id}/logo?v=${v.logoV}';
 
   Profile _profile(Response r) =>
       Profile.fromJson((r.data['profile'] as Map).cast<String, dynamic>());

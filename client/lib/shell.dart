@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'audiobooks.dart' show BookMiniSlot;
 import 'core.dart';
 import 'peticiones.dart' show PeticionesScreen;
 import 'profiles.dart';
@@ -340,7 +341,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             : pages,
         bottomNavigationBar: tv
             ? null
-            : DecoratedBox(
+            : Column(mainAxisSize: MainAxisSize.min, children: [
+                // Mini reproductor de audiolibros, justo encima de la barra.
+                const BookMiniSlot(),
+                DecoratedBox(
                 // Filete fino arriba para separar la barra del contenido.
                 decoration: const BoxDecoration(
                     color: _bg,
@@ -412,6 +416,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                 ),
               ),
+              ]),
       ),
     );
   }

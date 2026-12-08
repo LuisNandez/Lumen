@@ -6,6 +6,7 @@ mod assets;
 #[cfg(windows)]
 mod book_editor;
 mod catalog;
+mod comments;
 #[cfg(windows)]
 mod console;
 mod hls;
@@ -17,6 +18,7 @@ mod panel;
 mod profiles;
 mod remote;
 mod store;
+mod upcoming;
 
 use axum::{
     Json, Router,
@@ -135,6 +137,10 @@ impl App {
         {
             let mut db = self.db.lock().unwrap();
             index.index(&mut db)?;
+            // Un fallo al limpiar comentarios no debe impedir actualizar la biblioteca.
+            if let Err(e) = comments::sweep(&mut db, &index, &self.data.join("audiobooks")) {
+                eprintln!("Comentarios: {e}");
+            }
             *self.catalog.write().unwrap() = index;
         }
         self.notify("library");
@@ -332,6 +338,16 @@ async fn request(State(app): State<Shared>, req: Request) -> Api {
             )
         }
         ("GET", ["audiobooks", rest @ ..]) => assets::book(&app, rest, range).await,
+        (_, ["comments", scope, key, rest @ ..]) => {
+            comments::handle(&app, &token, method, scope, key, rest, &b)
+        }
+        // Avisos de menciones (@Nombre, @todos) del perfil de este dispositivo.
+        (_, ["mentions", rest @ ..]) => comments::mentions(&app, &token, method, rest, &b),
+        // Alias antiguo del ámbito `u`, para los clientes ya instalados.
+        (_, ["upcoming", key, "comments", rest @ ..]) => {
+            comments::handle(&app, &token, method, "u", key, rest, &b)
+        }
+        ("GET", ["upcoming", rest @ ..]) => upcoming::handle(&app, rest).await,
         ("GET", ["avatars"]) => ok(
             json!({"items":profiles::avatars(&app.avatars).into_iter().map(|a|a.2).collect::<Vec<_>>()}),
         ),
@@ -363,7 +379,7 @@ async fn request(State(app): State<Shared>, req: Request) -> Api {
             [
                 "videos" | "shows",
                 id,
-                kind @ ("poster" | "backdrop" | "still"),
+                kind @ ("poster" | "backdrop" | "still" | "logo"),
             ],
         ) => {
             let parent = {
@@ -373,14 +389,19 @@ async fn request(State(app): State<Shared>, req: Request) -> Api {
                 }
                 c.videos.get(*id).and_then(|v| v.series.clone())
             };
-            let mut path = app.data.join("art").join(format!("{id}_{kind}.jpg"));
+            let (ext, mime) = if *kind == "logo" {
+                ("png", "image/png")
+            } else {
+                ("jpg", "image/jpeg")
+            };
+            let mut path = app.data.join("art").join(format!("{id}_{kind}.{ext}"));
             if !path.is_file()
                 && *kind != "still"
                 && let Some(parent) = parent
             {
-                path = app.data.join("art").join(format!("{parent}_{kind}.jpg"));
+                path = app.data.join("art").join(format!("{parent}_{kind}.{ext}"));
             }
-            media::file(&path, "image/jpeg", None).await
+            media::file(&path, mime, None).await
         }
         ("GET", ["videos", id, rest @ ..]) => {
             let v = { app.catalog.read().unwrap().videos.get(*id).cloned() };
@@ -625,6 +646,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     app.scan().await.map_err(|e| e.msg)?;
     refresh_updates(&app).await;
+    // Comentarios de elementos que faltan: al cumplirse el plazo se reescanea (que es quien
+    // confirma que siguen sin estar) aunque no haya habido cambios en las carpetas.
+    let a = app.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            let due = comments::due(&a.db.lock().unwrap());
+            if due && let Err(e) = a.scan().await {
+                eprintln!("{}", e.msg);
+            }
+        }
+    });
+    // Fechas de estreno de "Próximamente": se consultan al arrancar y cada 6 horas.
+    let a = app.clone();
+    tokio::spawn(async move {
+        loop {
+            if !a.tmdb.is_empty() {
+                upcoming::refresh(&a).await;
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        }
+    });
     let _watch = watch(&app)
         .map_err(|err| eprintln!("Vigilancia de carpetas: {err}"))
         .ok();

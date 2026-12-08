@@ -6,6 +6,7 @@ import 'package:shared/shared.dart';
 
 import 'core.dart';
 import 'downloads.dart';
+import 'mentions.dart' show mentionsProvider;
 import 'native.dart';
 import 'peticiones.dart' show requestsProvider;
 import 'profiles.dart' show profilesProvider;
@@ -142,6 +143,8 @@ final appNotificationsProvider = Provider<void>((ref) {
   ref.listen<AsyncValue<List<TmdbMovie>>>(requestsProvider, (_, next) {
     if (next is AsyncData<List<TmdbMovie>>) n.onRequests(next.value);
   });
+  // Las menciones se piden y avisan desde que arranca la app, no solo al abrir la campanita.
+  ref.listen(mentionsProvider, (_, __) {});
   // Al cerrar la sesión no debe quedar el progreso de descargas en la barra.
   ref.listen(sessionProvider, (_, next) {
     if (next == null) n.reset();

@@ -1,13 +1,13 @@
 name: client
 description: Cliente Flutter para streaming en LAN.
 publish_to: none
-version: 0.2.0+17
+version: 0.2.4+22
 environment:
   sdk: ^3.3.0
 dependencies:
   flutter:
     sdk: flutter
-  dio: ^5.4.0
+  dio: ^5.11.1
   web_socket_channel: ^3.0.0
   flutter_riverpod: ^2.6.1
   shared_preferences: ^2.2.3

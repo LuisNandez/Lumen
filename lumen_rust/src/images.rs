@@ -33,6 +33,60 @@ fn jpeg(image: &DynamicImage) -> io::Result<Vec<u8>> {
         .map_err(io::Error::other)?;
     Ok(bytes)
 }
+/// The poster's most characteristic color as `#rrggbb`, used by clients to tint
+/// the detail screen. Saturated, mid-bright hues win over large dark or grey
+/// areas; a nearly monochrome poster falls back to its average color.
+pub fn accent(path: &Path) -> Option<String> {
+    let small = decode(path).ok()?.thumbnail(48, 72).to_rgb8();
+    // 24 hue buckets of 15°: weight and weighted channel sums.
+    let mut bins = [[0f64; 4]; 24];
+    let mut mean = [0f64; 4];
+    for p in small.pixels() {
+        let [r, g, b] = p.0.map(|c| c as f64 / 255.);
+        mean = [mean[0] + 1., mean[1] + r, mean[2] + g, mean[3] + b];
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let delta = max - min;
+        if max < 0.15 || delta < 0.1 {
+            continue;
+        }
+        let hue = if max == r {
+            60. * (((g - b) / delta).rem_euclid(6.))
+        } else if max == g {
+            60. * ((b - r) / delta + 2.)
+        } else {
+            60. * ((r - g) / delta + 4.)
+        };
+        let weight = (delta / max) * (1. - (max - 0.62).abs());
+        let bin = &mut bins[(hue / 15.) as usize % 24];
+        *bin = [bin[0] + weight, bin[1] + r * weight, bin[2] + g * weight, bin[3] + b * weight];
+    }
+    // Neighbouring buckets reinforce each other so a hue split across a
+    // boundary still wins against a single strong but tiny accent.
+    let score = |i: usize| bins[i][0] + 0.5 * (bins[(i + 23) % 24][0] + bins[(i + 1) % 24][0]);
+    let best = (0..24).max_by(|&a, &b| score(a).total_cmp(&score(b)))?;
+    let [w, r, g, b] = if bins[best][0] > mean[0] * 0.02 {
+        bins[best]
+    } else {
+        mean
+    };
+    let hex = |c: f64| ((c / w).clamp(0., 1.) * 255.).round() as u8;
+    Some(format!("#{:02x}{:02x}{:02x}", hex(r), hex(g), hex(b)))
+}
+/// Stores a title logo as a transparent PNG no wider than 800 px.
+pub fn logo(src: &Path, dst: &Path) -> io::Result<()> {
+    let image = decode(src)?;
+    let image = if image.width() > 800 {
+        image.resize(800, u32::MAX, FilterType::Lanczos3)
+    } else {
+        image
+    };
+    let mut bytes = Vec::new();
+    image
+        .to_rgba8()
+        .write_to(&mut io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .map_err(io::Error::other)?;
+    atomic(dst, &bytes)
+}
 pub fn artwork(src: &Path, dst: &Path, backdrop: bool) -> io::Result<()> {
     let image = decode(src)?;
     let image = if backdrop && image.width() > 1920 {
